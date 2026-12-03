@@ -34,6 +34,18 @@ _ICE_CMAP = LinearSegmentedColormap.from_list(
     ],
 )
 
+_FOREST_CMAP = LinearSegmentedColormap.from_list(
+    "elidar_forest",
+    [
+        (0.14, 0.24, 0.12),  # dark forest floor
+        (0.18, 0.38, 0.15),  # deep green
+        (0.25, 0.52, 0.22),  # mid green
+        (0.40, 0.65, 0.30),  # canopy green
+        (0.60, 0.78, 0.40),  # bright canopy
+        (0.78, 0.88, 0.55),  # sunlit tips
+    ],
+)
+
 _COLORMAP_REGISTRY: dict[ColorScale, str | Colormap] = {
     ColorScale.JET: "jet",
     ColorScale.TURBO: "turbo",
@@ -41,6 +53,7 @@ _COLORMAP_REGISTRY: dict[ColorScale, str | Colormap] = {
     ColorScale.ICE: _ICE_CMAP,
     ColorScale.BR: _BR_CMAP,
     ColorScale.GREYSCALE: _GREYSCALE_CMAP,
+    ColorScale.FOREST: _FOREST_CMAP,
 }
 
 

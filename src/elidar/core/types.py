@@ -27,6 +27,7 @@ class ColorScale(str, Enum):
     ICE = "ice"
     GREYSCALE = "greyscale"
     BR = "br"
+    FOREST = "forest"
 
 
 US_SURVEY_FOOT_TO_M = 0.30480060960121924

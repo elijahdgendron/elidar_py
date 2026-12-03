@@ -410,12 +410,13 @@ class MainTab(QWidget):
         stretch_col.addWidget(stretch_label)
 
         self.stretch_slider = QSlider(Qt.Orientation.Vertical)
-        self.stretch_slider.setRange(10, 50)
+        self.stretch_slider.setRange(1, 50)
         self.stretch_slider.setValue(10)
         self.stretch_slider.setTickPosition(QSlider.TickPosition.TicksRight)
         self.stretch_slider.setTickInterval(5)
         self.stretch_slider.setFixedWidth(30)
-        self.stretch_slider.valueChanged.connect(self._on_stretch_changed)
+        self.stretch_slider.valueChanged.connect(self._on_stretch_preview)
+        self.stretch_slider.sliderReleased.connect(self._on_stretch_released)
         stretch_col.addWidget(self.stretch_slider)
 
         self.stretch_value_label = QLabel("1.0x")
@@ -441,23 +442,58 @@ class MainTab(QWidget):
             "QGroupBox { padding-top: 14px; border: 1px solid #666; border-radius: 3px; }"
             "QGroupBox::title { subcontrol-origin: margin; padding: 0 4px; }"
         )
-        view_lay = QHBoxLayout(view_group)
-        view_lay.setContentsMargins(4, 2, 4, 2)
+        view_vbox = QVBoxLayout(view_group)
+        view_vbox.setContentsMargins(4, 2, 4, 2)
+        view_vbox.setSpacing(4)
 
+        view_row1 = QHBoxLayout()
         self.view_iso_btn = QPushButton("3D")
         self.view_iso_btn.setToolTip("Isometric view")
         self.view_iso_btn.clicked.connect(lambda: self._set_camera_view("iso"))
-        view_lay.addWidget(self.view_iso_btn)
+        view_row1.addWidget(self.view_iso_btn)
 
         self.view_top_btn = QPushButton("Top")
         self.view_top_btn.setToolTip("Top-down view")
         self.view_top_btn.clicked.connect(lambda: self._set_camera_view("top"))
-        view_lay.addWidget(self.view_top_btn)
+        view_row1.addWidget(self.view_top_btn)
 
         self.clear_btn = QPushButton("Clear")
         self.clear_btn.setToolTip("Remove all overlays (markers, path, selection)")
         self.clear_btn.clicked.connect(self._on_clear_overlays)
-        view_lay.addWidget(self.clear_btn)
+        view_row1.addWidget(self.clear_btn)
+        view_vbox.addLayout(view_row1)
+
+        view_row2 = QHBoxLayout()
+        self.slice_btn = QPushButton("Slice")
+        self.slice_btn.setToolTip("Hide points above or below an elevation")
+        self.slice_btn.setCheckable(True)
+        self.slice_btn.setEnabled(False)
+        self.slice_btn.toggled.connect(self._on_slice_toggled)
+        view_row2.addWidget(self.slice_btn)
+
+        self.slice_dir_btn = QPushButton("⬆ Above")
+        self.slice_dir_btn.setToolTip("Toggle slicing above or below the cutoff")
+        self.slice_dir_btn.setFixedWidth(70)
+        self.slice_dir_btn.setEnabled(False)
+        self.slice_dir_btn.clicked.connect(self._on_slice_direction_clicked)
+        view_row2.addWidget(self.slice_dir_btn)
+
+        self.slice_elev_edit = QLineEdit()
+        self.slice_elev_edit.setFixedWidth(60)
+        self.slice_elev_edit.setPlaceholderText("elev")
+        self.slice_elev_edit.setToolTip("Cutoff elevation (in display units)")
+        self.slice_elev_edit.setEnabled(False)
+        self.slice_elev_edit.editingFinished.connect(self._on_slice_value_changed)
+        view_row2.addWidget(self.slice_elev_edit)
+
+        self.slice_keep_btn = QPushButton("Keep")
+        self.slice_keep_btn.setToolTip(
+            "Permanently remove sliced points and resample"
+        )
+        self.slice_keep_btn.setEnabled(False)
+        self.slice_keep_btn.clicked.connect(self._on_slice_keep)
+        view_row2.addWidget(self.slice_keep_btn)
+        view_vbox.addLayout(view_row2)
 
         toolbar.addWidget(view_group)
 
@@ -1030,8 +1066,13 @@ class MainTab(QWidget):
         self.reselect_btn.setEnabled(enabled)
         self.cancel_btn.setEnabled(enabled)
         self.measure_btn.setEnabled(enabled)
+        self.slice_btn.setEnabled(enabled)
+        self.slice_elev_edit.setEnabled(enabled)
+        self.slice_dir_btn.setEnabled(enabled)
+        self.slice_keep_btn.setEnabled(enabled)
         if not enabled:
             self.measure_btn.setChecked(False)
+            self.slice_btn.setChecked(False)
 
     def _update_mode_label(self) -> None:
         if not self.embedded_search.is_active:
@@ -1199,11 +1240,53 @@ class MainTab(QWidget):
         self.exag_value_label.setText(f"{factor:.1f}x")
         self.embedded_search.set_z_exaggeration(factor)
 
-    def _on_stretch_changed(self, value: int) -> None:
-        stretch = value / 10.0
-        self.stretch_value_label.setText(f"{stretch:.1f}x")
+    def _on_slice_toggled(self, checked: bool) -> None:
+        if not self.embedded_search.is_active:
+            return
+        if checked:
+            self._apply_slice()
+        else:
+            self.embedded_search.set_elevation_slice(None)
+
+    def _on_slice_value_changed(self) -> None:
+        if self.slice_btn.isChecked() and self.embedded_search.is_active:
+            self._apply_slice()
+
+    def _on_slice_direction_clicked(self) -> None:
+        if self.slice_dir_btn.text().endswith("Above"):
+            self.slice_dir_btn.setText("⬇ Below")
+        else:
+            self.slice_dir_btn.setText("⬆ Above")
+        if self.slice_btn.isChecked() and self.embedded_search.is_active:
+            self._apply_slice()
+
+    def _apply_slice(self) -> None:
+        text = self.slice_elev_edit.text().strip()
+        try:
+            elev = float(text)
+        except ValueError:
+            return
+        show_above = self.slice_dir_btn.text().endswith("Above")
+        self.embedded_search.set_elevation_slice(elev, show_above=show_above)
+
+    def _on_slice_keep(self) -> None:
+        if not self.slice_btn.isChecked():
+            self._apply_slice()
+        if self.embedded_search.keep_elevation_slice():
+            self.slice_btn.blockSignals(True)
+            self.slice_btn.setChecked(False)
+            self.slice_btn.blockSignals(False)
+            self.slice_elev_edit.clear()
+            self._update_undo_redo_btns()
+            self._log("Slice applied permanently.\n")
+
+    def _on_stretch_preview(self, value: int) -> None:
+        self.stretch_value_label.setText(f"{value / 10.0:.1f}x")
+
+    def _on_stretch_released(self) -> None:
+        stretch = self.stretch_slider.value() / 10.0
         if self.embedded_search.is_active:
-            QTimer.singleShot(0, lambda: self.embedded_search.set_color_stretch(stretch))
+            self.embedded_search.set_color_stretch(stretch)
 
     # --- Search callbacks ---
 

@@ -23,6 +23,8 @@ from enum import Enum, auto
 
 import numpy as np
 import pyvista as pv
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication
 
 from elidar.core.crs import CrsInfo, make_transformer
 from elidar.core.types import ColorScale, DEFAULT_CMAP, DEFAULT_CLASS_CMAPS, M2FT, PointCloudData, QueryOptions, SURFACE_CLASSES
@@ -335,7 +337,7 @@ def _add_instructions(plotter: pv.Plotter, n_points: int, is_subsampled: bool) -
 def _update_status(plotter: pv.Plotter, lat: float, lon: float, elev_str: str, cls_name: str = "") -> None:
     """Update the status text after a point is picked."""
     cls_part = f"[{cls_name}]  " if cls_name else ""
-    status = f"{cls_part}{lat:.6f}°N, {lon:.6f}°W  {elev_str}"
+    status = f"{cls_part}{lat:.6f}, {lon:.6f}  {elev_str}"
     plotter.add_text(
         status,
         position="lower_left",
@@ -434,6 +436,8 @@ class EmbeddedSearch:
         self._unit_scale: float = 1.0
         self._z_exaggeration: float = 1.0
         self._color_stretch: float = 1.0
+        self._slice_elevation: float | None = None
+        self._slice_show_above: bool = True
         self._point_size: int = 10
         self._font_color: str = "white"
         self._base_plot_z: np.ndarray | None = None
@@ -617,6 +621,7 @@ class EmbeddedSearch:
             "peak_b": self._peak_b_latlon,
             "dist_lines": list(self._dist_lines),
             "accepted": list(self._accepted_results),
+            "working_cloud": self._working_cloud,
         }
 
     def _restore_snapshot(self, state: dict) -> None:
@@ -625,6 +630,8 @@ class EmbeddedSearch:
         self._peak_b_latlon = state["peak_b"]
         self._dist_lines = state["dist_lines"]
         self._accepted_results = state["accepted"]
+        if "working_cloud" in state:
+            self._working_cloud = state["working_cloud"]
         self._preserve_camera = True
         self._render()
 
@@ -723,8 +730,8 @@ class EmbeddedSearch:
         elev_log = f"{z_m:.2f} m ({z_m * M2FT:.2f} ft)"
         _update_status(self.plotter, self._selected_lat, self._selected_lon, elev_display, cls_name)
         self._emit_status(
-            f"Peak found: {cls_name}  {self._selected_lat:.6f}°N, "
-            f"{self._selected_lon:.6f}°W  Elev: {elev_log}"
+            f"Peak found: {cls_name}  {self._selected_lat:.6f}, "
+            f"{self._selected_lon:.6f}  Elev: {elev_log}"
         )
 
     def find_saddle(
@@ -746,6 +753,19 @@ class EmbeddedSearch:
 
         if not self._active or self._display_cloud is None:
             return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self._find_saddle_inner(peak_a, peak_b)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _find_saddle_inner(
+        self,
+        peak_a: tuple[float, float] | None,
+        peak_b: tuple[float, float] | None,
+    ) -> None:
+        from scipy.spatial import Delaunay
+
         self._push_undo()
 
         cloud = self._display_cloud
@@ -946,7 +966,7 @@ class EmbeddedSearch:
             elev = f"{self._selected_z:.2f}"
 
         self._emit_status(
-            f"Key col found: {self._selected_lat:.6f}°N, {self._selected_lon:.6f}°W  "
+            f"Key col found: {self._selected_lat:.6f}, {self._selected_lon:.6f}  "
             f"Elev: {elev} {self._display_unit}  "
             f"(minimax path between {z_m[a_local]:.1f} m and {z_m[b_local]:.1f} m peaks, "
             f"{len(path_local)} points on path)"
@@ -1338,6 +1358,8 @@ class EmbeddedSearch:
         self._polydatas = []
         self._class_actors = {}
         self._base_plot_z = None
+        self._slice_elevation = None
+        self._slice_show_above = True
         self.plotter.clear()
         self.plotter.render()
 
@@ -1370,6 +1392,50 @@ class EmbeddedSearch:
         if self._active and self._working_cloud is not None:
             self._preserve_camera = True
             self._render()
+
+    def set_elevation_slice(
+        self, elevation: float | None, show_above: bool = True
+    ) -> None:
+        """Slice the point cloud at a given elevation.
+
+        :param elevation: Cutoff elevation in display units, or ``None`` to
+            clear the slice and show all points.
+        :param show_above: If ``True``, keep points above *elevation*;
+            if ``False``, keep points below it.
+        """
+        self._slice_elevation = elevation
+        self._slice_show_above = show_above
+        if self._active and self._working_cloud is not None:
+            self._preserve_camera = True
+            self._render()
+
+    def keep_elevation_slice(self) -> bool:
+        """Permanently apply the current slice to the working cloud.
+
+        Removes points outside the slice from ``_working_cloud``, clears
+        the visual slice, and re-renders with fresh subsampling.
+
+        :return: ``True`` if points were removed, ``False`` if no slice
+            was active or the slice had no effect.
+        """
+        if self._slice_elevation is None or self._working_cloud is None:
+            return False
+        wc = self._working_cloud
+        s = self._unit_scale
+        wc_z = wc.z.astype(np.float64) * s
+        if self._slice_show_above:
+            mask = wc_z >= self._slice_elevation
+        else:
+            mask = wc_z <= self._slice_elevation
+        if mask.all() or not np.any(mask):
+            return False
+        self._push_undo()
+        self._working_cloud = wc.subset(mask)
+        self._slice_elevation = None
+        self._slice_show_above = True
+        self._preserve_camera = True
+        self._render()
+        return True
 
     def set_class_visible(self, cls: int, visible: bool) -> None:
         """Toggle visibility of a classification's points.
@@ -1439,6 +1505,13 @@ class EmbeddedSearch:
         always well-represented. Visibility is set per-actor so
         toggling is instant with no re-render.
         """
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self._render_inner()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _render_inner(self) -> None:
         wc = self._working_cloud
         s = self._unit_scale
         # Short label for colorbar; full label is in _display_unit for results
@@ -1514,22 +1587,40 @@ class EmbeddedSearch:
             self._base_plot_z = cloud.z.astype(np.float64) * s
             plot_z = self._base_plot_z * self._z_exaggeration
 
-            z_min = float(self._base_plot_z.min())
-            z_max = float(self._base_plot_z.max())
+            if self._slice_elevation is not None:
+                if self._slice_show_above:
+                    smask = self._base_plot_z >= self._slice_elevation
+                else:
+                    smask = self._base_plot_z <= self._slice_elevation
+                if np.any(smask):
+                    self._display_x = self._display_x[smask]
+                    self._display_y = self._display_y[smask]
+                    self._base_plot_z = self._base_plot_z[smask]
+                    plot_z = plot_z[smask]
+                    cloud = cloud.subset(smask)
+                    self._display_cloud = cloud
+
+            if self._visible_classes is not None and cloud.classification is not None:
+                vis_mask = np.isin(cloud.classification, list(self._visible_classes))
+                vis_z = self._base_plot_z[vis_mask] if np.any(vis_mask) else self._base_plot_z
+            else:
+                vis_z = self._base_plot_z
+            z_min = float(vis_z.min())
+            z_max = float(vis_z.max())
 
             # Determine which surface classes are present for colorbars
             present_surface = sorted(sc for sc in SURFACE_CLASSES if sc in unique_classes)
             # Primary gets title + labels; secondary gets just the gradient
             primary_cls = present_surface[0] if present_surface else unique_classes[0]
 
-            offset = 0
-            for cls, cls_cloud in class_clouds:
-                n = cls_cloud.n_points
-                px = self._display_x[offset:offset + n]
-                py = self._display_y[offset:offset + n]
-                pz = plot_z[offset:offset + n]
-                elev = self._base_plot_z[offset:offset + n]
-                offset += n
+            for cls in unique_classes:
+                cls_mask = cloud.classification == cls
+                if not np.any(cls_mask):
+                    continue
+                px = self._display_x[cls_mask]
+                py = self._display_y[cls_mask]
+                pz = plot_z[cls_mask]
+                elev = self._base_plot_z[cls_mask]
 
                 cmap_enum = self._class_cmaps.get(cls, DEFAULT_CMAP)
                 cmap = get_colormap(cmap_enum)
@@ -1601,6 +1692,17 @@ class EmbeddedSearch:
             self._display_y = (cloud.lat - self._center_lat) * _M_PER_DEG_LAT * s
             self._base_plot_z = cloud.z.astype(np.float64) * s
             plot_z = self._base_plot_z * self._z_exaggeration
+
+            if self._slice_elevation is not None:
+                if self._slice_show_above:
+                    smask = self._base_plot_z >= self._slice_elevation
+                else:
+                    smask = self._base_plot_z <= self._slice_elevation
+                if np.any(smask):
+                    self._display_x = self._display_x[smask]
+                    self._display_y = self._display_y[smask]
+                    self._base_plot_z = self._base_plot_z[smask]
+                    plot_z = plot_z[smask]
 
             cmap = get_colormap(self._options.colorscale)
             if self._color_stretch != 1.0:
@@ -1742,7 +1844,7 @@ class EmbeddedSearch:
         elev_log = f"{z_m:.2f} m ({z_m * M2FT:.2f} ft)"
         _update_status(self.plotter, real_lat, real_lon, elev_display, cls_name)
 
-        status = f"Selected: {cls_name}  {real_lat:.6f}°N, {real_lon:.6f}°W  Elev: {elev_log}"
+        status = f"Selected: {cls_name}  {real_lat:.6f}, {real_lon:.6f}  Elev: {elev_log}"
         self._emit_status(status)
 
     def _emit_status(self, msg: str) -> None:
