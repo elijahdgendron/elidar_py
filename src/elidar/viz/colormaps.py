@@ -8,8 +8,8 @@ Ports the MATLAB colormaps:
 
 from __future__ import annotations
 
+import matplotlib
 from matplotlib.colors import LinearSegmentedColormap, Colormap
-import matplotlib.pyplot as plt
 
 from elidar.core.types import ColorScale
 
@@ -80,7 +80,7 @@ def stretch_colormap(cmap: str | Colormap, stretch: float) -> Colormap:
     import numpy as np
 
     if isinstance(cmap, str):
-        cmap = plt.colormaps[cmap]
+        cmap = matplotlib.colormaps[cmap]
 
     n = 256
     t = np.linspace(0, 1, n)
