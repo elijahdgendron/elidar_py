@@ -26,8 +26,14 @@ from PyQt6.QtWidgets import (
 )
 _lap("PyQt6.QtWidgets")
 
+import numpy
+_lap("numpy")
+import pyvista
+_lap("pyvista")
+import matplotlib
+_lap("matplotlib (core)")
 from elidar.gui.main_tab import MainTab
-_lap("main_tab (pyvista/numpy/matplotlib)")
+_lap("main_tab")
 from elidar.gui.tools_tab import ToolsTab
 _lap("tools_tab")
 

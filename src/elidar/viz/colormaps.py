@@ -4,57 +4,69 @@ Ports the MATLAB colormaps:
   - 'BR': blue (low) -> red (high)
   - 'Greyscale': black (low) -> white (high)
   - 'jet', 'turbo', 'winter': standard matplotlib colormaps
+
+All matplotlib imports are deferred to first use to avoid triggering
+the font manager at startup (which takes ~60s in PyInstaller bundles).
 """
 
 from __future__ import annotations
 
-import matplotlib
-from matplotlib.colors import LinearSegmentedColormap, Colormap
+from typing import TYPE_CHECKING
 
 from elidar.core.types import ColorScale
 
-_BR_CMAP = LinearSegmentedColormap.from_list(
-    "elidar_br",
-    [(0.0, 0.0, 1.0), (1.0, 0.0, 0.0)],
-)
+if TYPE_CHECKING:
+    from matplotlib.colors import Colormap
 
-_GREYSCALE_CMAP = LinearSegmentedColormap.from_list(
-    "elidar_greyscale",
-    [(0.0, 0.0, 0.0), (1.0, 1.0, 1.0)],
-)
+_COLORMAP_REGISTRY: dict[ColorScale, str | Colormap] | None = None
 
-_ICE_CMAP = LinearSegmentedColormap.from_list(
-    "elidar_ice",
-    [
-        (0.45, 0.45, 0.48),  # medium gray
-        (0.30, 0.50, 0.70),  # steel blue
-        (0.40, 0.70, 0.90),  # ice blue
-        (0.75, 0.90, 0.97),  # frost
-        (0.95, 0.98, 1.00),  # near-white
-    ],
-)
 
-_FOREST_CMAP = LinearSegmentedColormap.from_list(
-    "elidar_forest",
-    [
-        (0.14, 0.24, 0.12),  # dark forest floor
-        (0.18, 0.38, 0.15),  # deep green
-        (0.25, 0.52, 0.22),  # mid green
-        (0.40, 0.65, 0.30),  # canopy green
-        (0.60, 0.78, 0.40),  # bright canopy
-        (0.78, 0.88, 0.55),  # sunlit tips
-    ],
-)
+def _build_registry() -> dict[ColorScale, str | Colormap]:
+    """Construct the colormap registry on first access.
 
-_COLORMAP_REGISTRY: dict[ColorScale, str | Colormap] = {
-    ColorScale.JET: "jet",
-    ColorScale.TURBO: "turbo",
-    ColorScale.WINTER: "winter",
-    ColorScale.ICE: _ICE_CMAP,
-    ColorScale.BR: _BR_CMAP,
-    ColorScale.GREYSCALE: _GREYSCALE_CMAP,
-    ColorScale.FOREST: _FOREST_CMAP,
-}
+    :return: Mapping from ColorScale enum to colormap.
+    """
+    from matplotlib.colors import LinearSegmentedColormap
+
+    br = LinearSegmentedColormap.from_list(
+        "elidar_br",
+        [(0.0, 0.0, 1.0), (1.0, 0.0, 0.0)],
+    )
+    greyscale = LinearSegmentedColormap.from_list(
+        "elidar_greyscale",
+        [(0.0, 0.0, 0.0), (1.0, 1.0, 1.0)],
+    )
+    ice = LinearSegmentedColormap.from_list(
+        "elidar_ice",
+        [
+            (0.45, 0.45, 0.48),
+            (0.30, 0.50, 0.70),
+            (0.40, 0.70, 0.90),
+            (0.75, 0.90, 0.97),
+            (0.95, 0.98, 1.00),
+        ],
+    )
+    forest = LinearSegmentedColormap.from_list(
+        "elidar_forest",
+        [
+            (0.14, 0.24, 0.12),
+            (0.18, 0.38, 0.15),
+            (0.25, 0.52, 0.22),
+            (0.40, 0.65, 0.30),
+            (0.60, 0.78, 0.40),
+            (0.78, 0.88, 0.55),
+        ],
+    )
+
+    return {
+        ColorScale.JET: "jet",
+        ColorScale.TURBO: "turbo",
+        ColorScale.WINTER: "winter",
+        ColorScale.ICE: ice,
+        ColorScale.BR: br,
+        ColorScale.GREYSCALE: greyscale,
+        ColorScale.FOREST: forest,
+    }
 
 
 def get_colormap(scale: ColorScale) -> str | Colormap:
@@ -63,6 +75,9 @@ def get_colormap(scale: ColorScale) -> str | Colormap:
     :param scale: The desired color scale.
     :return: A matplotlib colormap name or Colormap object usable by pyvista.
     """
+    global _COLORMAP_REGISTRY
+    if _COLORMAP_REGISTRY is None:
+        _COLORMAP_REGISTRY = _build_registry()
     return _COLORMAP_REGISTRY[scale]
 
 
@@ -77,7 +92,9 @@ def stretch_colormap(cmap: str | Colormap, stretch: float) -> Colormap:
     :param stretch: Power curve exponent (applied as ``t^(1/stretch)``).
     :return: Resampled Colormap.
     """
+    import matplotlib
     import numpy as np
+    from matplotlib.colors import LinearSegmentedColormap
 
     if isinstance(cmap, str):
         cmap = matplotlib.colormaps[cmap]
