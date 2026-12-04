@@ -5,7 +5,18 @@ from __future__ import annotations
 import logging
 import sys
 
+import time as _time
+_t0 = _time.perf_counter()
+_t = _t0
+print("INFO: Starting ELiDAR, this may take a moment...")
+def _lap(label: str) -> None:
+    global _t
+    now = _time.perf_counter()
+    print(f"  [{now - _t0:.1f}s] import {label} (+{now - _t:.2f}s)")
+    _t = now
+
 from PyQt6.QtCore import Qt, QSettings
+_lap("PyQt6.QtCore")
 from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -13,9 +24,12 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+_lap("PyQt6.QtWidgets")
 
 from elidar.gui.main_tab import MainTab
+_lap("main_tab (pyvista/numpy/matplotlib)")
 from elidar.gui.tools_tab import ToolsTab
+_lap("tools_tab")
 
 logger = logging.getLogger(__name__)
 
@@ -65,26 +79,22 @@ def run_gui() -> int:
 
     :return: Exit code.
     """
-    import time
-    _t0 = time.perf_counter()
-    def _elapsed() -> str:
-        return f"{time.perf_counter() - _t0:.2f}s"
-
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s: %(message)s",
     )
 
-    print(f"[{_elapsed()}] run_gui entered, importing Qt...")
+    def _total() -> str:
+        return f"{_time.perf_counter() - _t0:.1f}s"
+
+    print(f"  [{_total()}] Creating application...")
     app = QApplication(sys.argv)
-    print(f"[{_elapsed()}] QApplication created")
     app.setApplicationName("ELiDAR")
     app.setOrganizationName("ELiDAR")
 
-    print(f"[{_elapsed()}] Creating window...")
+    print(f"  [{_total()}] Creating window...")
     window = ELiDARApp()
-    print(f"[{_elapsed()}] Window created")
     window.show()
-    print(f"[{_elapsed()}] Window shown, entering event loop")
+    print(f"  [{_total()}] Ready.")
 
     return app.exec()
