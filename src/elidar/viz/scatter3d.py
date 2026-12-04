@@ -1360,6 +1360,7 @@ class EmbeddedSearch:
                 pass
         self._marker_actors = []
         self._z_exaggeration = 1.0
+        self._color_stretch = 1.0
         self._slice_elevation = None
         self._slice_show_above = True
         self._render()

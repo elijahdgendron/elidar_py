@@ -868,6 +868,7 @@ class MainTab(QWidget):
             self.plotter.camera.focal_point = fp
             self.plotter.camera.elevation = 25
             self.plotter.camera.azimuth = -60
+        self.plotter.enable_terrain_style(mouse_wheel_zooms=True)
         self.plotter.render()
 
     def _on_bg_changed(self) -> None:
@@ -1195,6 +1196,7 @@ class MainTab(QWidget):
         self._update_mode_label()
         self._update_undo_redo_btns()
         self.exag_slider.setValue(10)
+        self.stretch_slider.setValue(10)
         self.slice_btn.blockSignals(True)
         self.slice_btn.setChecked(False)
         self.slice_btn.blockSignals(False)
