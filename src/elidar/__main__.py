@@ -1,14 +1,13 @@
 """Allow running as `python -m elidar`."""
 
-import time
-_t0 = time.perf_counter()
+import os
+from pathlib import Path
 
-def _elapsed() -> str:
-    return f"{time.perf_counter() - _t0:.2f}s"
-
-print(f"[{_elapsed()}] Python started")
+if "MPLCONFIGDIR" not in os.environ:
+    mpl_cache = Path.home() / ".elidar" / "mpl_cache"
+    mpl_cache.mkdir(parents=True, exist_ok=True)
+    os.environ["MPLCONFIGDIR"] = str(mpl_cache)
 
 from elidar.cli import main
-print(f"[{_elapsed()}] elidar.cli imported (argparse, types)")
 
 raise SystemExit(main())
