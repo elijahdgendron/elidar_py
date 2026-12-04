@@ -65,16 +65,26 @@ def run_gui() -> int:
 
     :return: Exit code.
     """
+    import time
+    _t0 = time.perf_counter()
+    def _elapsed() -> str:
+        return f"{time.perf_counter() - _t0:.2f}s"
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s: %(message)s",
     )
 
+    print(f"[{_elapsed()}] run_gui entered, importing Qt...")
     app = QApplication(sys.argv)
+    print(f"[{_elapsed()}] QApplication created")
     app.setApplicationName("ELiDAR")
     app.setOrganizationName("ELiDAR")
 
+    print(f"[{_elapsed()}] Creating window...")
     window = ELiDARApp()
+    print(f"[{_elapsed()}] Window created")
     window.show()
+    print(f"[{_elapsed()}] Window shown, entering event loop")
 
     return app.exec()
