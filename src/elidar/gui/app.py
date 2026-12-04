@@ -4,19 +4,17 @@ from __future__ import annotations
 
 import logging
 import sys
-
 import time as _time
-_t0 = _time.perf_counter()
-_t = _t0
-print("INFO: Starting ELiDAR, this may take a moment...")
-def _lap(label: str) -> None:
-    global _t
-    now = _time.perf_counter()
-    print(f"  [{now - _t0:.1f}s] import {label} (+{now - _t:.2f}s)")
-    _t = now
 
+_TOTAL_STEPS = 5
+_t0 = _time.perf_counter()
+
+def _step(n: int, label: str) -> None:
+    elapsed = _time.perf_counter() - _t0
+    print(f"  [{elapsed:.0f}s] ({n}/{_TOTAL_STEPS}) {label}")
+
+_step(1, "Loading UI framework...")
 from PyQt6.QtCore import Qt, QSettings
-_lap("PyQt6.QtCore")
 from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -24,18 +22,12 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-_lap("PyQt6.QtWidgets")
 
-import numpy
-_lap("numpy")
-import pyvista
-_lap("pyvista")
-import matplotlib
-_lap("matplotlib (core)")
+_step(2, "Loading 3D engine...")
 from elidar.gui.main_tab import MainTab
-_lap("main_tab")
+
+_step(3, "Loading tools...")
 from elidar.gui.tools_tab import ToolsTab
-_lap("tools_tab")
 
 logger = logging.getLogger(__name__)
 
@@ -90,17 +82,14 @@ def run_gui() -> int:
         format="%(levelname)s: %(message)s",
     )
 
-    def _total() -> str:
-        return f"{_time.perf_counter() - _t0:.1f}s"
-
-    print(f"  [{_total()}] Creating application...")
+    _step(4, "Creating application...")
     app = QApplication(sys.argv)
     app.setApplicationName("ELiDAR")
     app.setOrganizationName("ELiDAR")
 
-    print(f"  [{_total()}] Creating window...")
+    _step(5, "Opening window...")
     window = ELiDARApp()
     window.show()
-    print(f"  [{_total()}] Ready.")
+    print(f"  [{_time.perf_counter() - _t0:.0f}s] Ready.")
 
     return app.exec()
