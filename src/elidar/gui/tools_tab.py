@@ -1,4 +1,4 @@
-"""Notes tab: scratch notes and prominence calculator."""
+"""Tools tab: results table, prominence calculator, and export."""
 
 from __future__ import annotations
 
@@ -6,87 +6,166 @@ import logging
 import os
 from pathlib import Path
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QApplication,
+    QComboBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QRadioButton,
+    QTableWidget,
+    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from elidar.core.types import ASPRS_CLASSIFICATION_NAMES
+
 logger = logging.getLogger(__name__)
 
 
+class _DesignationWidget(QWidget):
+    """Compact widget with ▲ Peak and ▼ Saddle radio buttons for one row."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(2, 0, 2, 0)
+        lay.setSpacing(2)
+        self.peak_rb = QRadioButton("▲")
+        self.peak_rb.setToolTip("Designate as canonical peak")
+        self.peak_rb.setAutoExclusive(False)
+        self.saddle_rb = QRadioButton("▼")
+        self.saddle_rb.setToolTip("Designate as canonical saddle")
+        self.saddle_rb.setAutoExclusive(False)
+        lay.addWidget(self.peak_rb)
+        lay.addWidget(self.saddle_rb)
+
+
 class ToolsTab(QWidget):
-    """Notes tab with prominence calculator and scratch notepad."""
+    """Tools tab with results table, auto-prominence, and export."""
 
     def __init__(self) -> None:
         super().__init__()
         self._unit_label: str = "ft (international)"
-        self._unit_scale: float = 1.0  # multiply meters to get display unit
-        self._last_elevation_display: float | None = None
+        self._unit_scale: float = 1.0
         self._default_save_dir: str = os.path.expanduser("~")
+        self._results: list[dict] = []
+        self._peak_idx: int | None = None
+        self._saddle_idx: int | None = None
+        self._designation_widgets: list[_DesignationWidget] = []
 
         layout = QVBoxLayout(self)
 
-        layout.addWidget(self._build_prominence_group())
-        layout.addWidget(self._build_scratch_group(), stretch=1)
+        # --- Metadata fields ---
+        meta_group = QGroupBox("Peak Metadata")
+        meta_form = QFormLayout(meta_group)
+        meta_form.setContentsMargins(4, 4, 4, 4)
+        meta_form.setSpacing(4)
 
-    def _build_prominence_group(self) -> QGroupBox:
-        group = QGroupBox("Prominence Calculator")
-        outer = QHBoxLayout(group)
+        self.peak_name_edit = QLineEdit()
+        self.peak_name_edit.setPlaceholderText("(defaults to elevation)")
+        self.peak_name_edit.textChanged.connect(self._on_meta_changed)
+        meta_form.addRow("Peak Name:", self.peak_name_edit)
 
-        form = QFormLayout()
+        self.loj_id_edit = QLineEdit()
+        self.loj_id_edit.setPlaceholderText("<LoJ_ID>")
+        self.loj_id_edit.textChanged.connect(self._on_meta_changed)
+        meta_form.addRow("LoJ ID:", self.loj_id_edit)
 
-        self.peak_elev_edit = QLineEdit()
-        self.peak_elev_edit.setPlaceholderText("ft")
-        self._peak_row_label = QLabel("Peak (ft):")
-        form.addRow(self._peak_row_label, self.peak_elev_edit)
+        self.source_edit = QLineEdit()
+        self.source_edit.setPlaceholderText("<Source>")
+        self.source_edit.textChanged.connect(self._on_meta_changed)
+        meta_form.addRow("Source:", self.source_edit)
 
-        self.saddle_elev_edit = QLineEdit()
-        self.saddle_elev_edit.setPlaceholderText("ft")
-        self._saddle_row_label = QLabel("Saddle (ft):")
-        form.addRow(self._saddle_row_label, self.saddle_elev_edit)
+        layout.addWidget(meta_group)
 
-        self.prom_label = QLabel("")
-        self.prom_label.setStyleSheet("font-weight: bold; font-size: 13px;")
-        form.addRow("Prominence:", self.prom_label)
+        # --- Results table ---
+        self.results_table = QTableWidget(0, 7)
+        self.results_table.setHorizontalHeaderLabels(
+            ["★", "Type", "Elevation", "Lat", "Lon", "Class", "Note"]
+        )
+        header = self.results_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        self.results_table.verticalHeader().setDefaultSectionSize(28)
+        self.results_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.results_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.results_table.currentCellChanged.connect(self._on_row_changed)
+        layout.addWidget(self.results_table, stretch=1)
 
-        outer.addLayout(form)
+        # Row note — separate from table to avoid cell-widget segfaults
+        note_row = QHBoxLayout()
+        note_row.addWidget(QLabel("Row Note:"))
+        self._row_note_edit = QLineEdit()
+        self._row_note_edit.setPlaceholderText("Select a row to add a note")
+        self._row_note_edit.setEnabled(False)
+        self._row_note_edit.textChanged.connect(self._on_row_note_changed)
+        note_row.addWidget(self._row_note_edit)
+        layout.addLayout(note_row)
 
-        btn_col = QVBoxLayout()
-        self.calc_prom_btn = QPushButton("Calculate")
-        self.calc_prom_btn.clicked.connect(self._on_calc_prominence)
-        btn_col.addWidget(self.calc_prom_btn)
+        self._row_notes: list[str] = []
 
-        self.copy_peak_btn = QPushButton("Last Result → Peak")
-        self.copy_peak_btn.clicked.connect(lambda: self._copy_to_prominence("peak"))
-        btn_col.addWidget(self.copy_peak_btn)
+        table_btn_row = QHBoxLayout()
+        delete_row_btn = QPushButton("Delete Selected")
+        delete_row_btn.clicked.connect(self._on_delete_row)
+        table_btn_row.addWidget(delete_row_btn)
 
-        self.copy_saddle_btn = QPushButton("Last Result → Saddle")
-        self.copy_saddle_btn.clicked.connect(lambda: self._copy_to_prominence("saddle"))
-        btn_col.addWidget(self.copy_saddle_btn)
+        clear_results_btn = QPushButton("Clear All")
+        clear_results_btn.clicked.connect(self._on_clear_results)
+        table_btn_row.addWidget(clear_results_btn)
+        layout.addLayout(table_btn_row)
 
-        btn_col.addStretch()
-        outer.addLayout(btn_col)
+        # --- Prominence ---
+        prom_row = QHBoxLayout()
+        prom_label = QLabel("Prominence:")
+        prom_label.setStyleSheet("font-weight: bold;")
+        prom_row.addWidget(prom_label)
+        self.prom_value_label = QLabel("—")
+        self.prom_value_label.setStyleSheet("font-weight: bold; font-size: 13px;")
+        prom_row.addWidget(self.prom_value_label)
+        prom_row.addStretch()
+        layout.addLayout(prom_row)
 
-        return group
+        # --- Export preview ---
+        export_row = QHBoxLayout()
+        self.export_preview = QLineEdit()
+        self.export_preview.setReadOnly(True)
+        self.export_preview.setPlaceholderText(
+            "Designate a ▲ Peak and ▼ Saddle to generate export string"
+        )
+        self.export_preview.setStyleSheet("font-family: monospace; font-size: 11px;")
+        export_row.addWidget(self.export_preview)
 
-    def _build_scratch_group(self) -> QGroupBox:
-        group = QGroupBox("Scratch Notes")
-        layout = QVBoxLayout(group)
+        self.copy_export_btn = QPushButton("Copy")
+        self.copy_export_btn.setFixedWidth(50)
+        self.copy_export_btn.setEnabled(False)
+        self.copy_export_btn.clicked.connect(self._on_copy_export)
+        export_row.addWidget(self.copy_export_btn)
+        layout.addLayout(export_row)
+
+        # --- Notes ---
+        notes_group = QGroupBox("Notes")
+        notes_layout = QVBoxLayout(notes_group)
 
         self.notes_edit = QTextEdit()
-        self.notes_edit.setPlaceholderText(
-            "Take notes here. Save to a text file when done."
-        )
-        layout.addWidget(self.notes_edit)
+        self.notes_edit.setMaximumHeight(80)
+        self.notes_edit.setPlaceholderText("Free-form notes (included in export)")
+        self.notes_edit.textChanged.connect(self._on_meta_changed)
+        notes_layout.addWidget(self.notes_edit)
 
         btn_row = QHBoxLayout()
         save_btn = QPushButton("Save Notes...")
@@ -96,35 +175,256 @@ class ToolsTab(QWidget):
         clear_btn = QPushButton("Clear")
         clear_btn.clicked.connect(self.notes_edit.clear)
         btn_row.addWidget(clear_btn)
-        layout.addLayout(btn_row)
+        notes_layout.addLayout(btn_row)
 
-        return group
+        layout.addWidget(notes_group)
 
-    # --- Prominence ---
+    # --- Public API ---
+
+    def add_result(
+        self,
+        elevation_m: float,
+        lat: float,
+        lon: float,
+        classification: int | None,
+        select_type: str,
+        unit_label: str,
+        unit_scale: float,
+    ) -> None:
+        """Append a result row to the table.
+
+        :param elevation_m: Elevation in meters.
+        :param lat: Latitude in degrees.
+        :param lon: Longitude in degrees.
+        :param classification: ASPRS classification code, or ``None``.
+        :param select_type: "Peak", "Saddle", or "Manual".
+        :param unit_label: Display unit label.
+        :param unit_scale: Multiply meters by this for display elevation.
+        """
+        elev_display = elevation_m * unit_scale
+        cls_name = ""
+        if classification is not None:
+            cls_name = ASPRS_CLASSIFICATION_NAMES.get(
+                classification, f"Class {classification}"
+            )
+
+        result = {
+            "elevation_m": elevation_m,
+            "elevation_display": elev_display,
+            "lat": lat,
+            "lon": lon,
+            "classification": classification,
+            "cls_name": cls_name,
+            "type": select_type,
+            "unit_label": unit_label,
+            "unit_scale": unit_scale,
+        }
+        self._results.append(result)
+
+        row = self.results_table.rowCount()
+        self.results_table.insertRow(row)
+
+        # Designation widget
+        dw = _DesignationWidget()
+        dw.peak_rb.toggled.connect(lambda checked, r=row: self._on_peak_toggled(r, checked))
+        dw.saddle_rb.toggled.connect(lambda checked, r=row: self._on_saddle_toggled(r, checked))
+        self._designation_widgets.append(dw)
+        self.results_table.setCellWidget(row, 0, dw)
+
+        # Type (editable combo)
+        type_combo = QComboBox()
+        type_combo.addItems(["Peak", "Saddle", "Manual"])
+        type_combo.setCurrentText(select_type)
+        type_combo.currentTextChanged.connect(
+            lambda text, r=row: self._on_type_changed(r, text)
+        )
+        self.results_table.setCellWidget(row, 1, type_combo)
+
+        # Elevation
+        elev_item = QTableWidgetItem(f"{elev_display:,.2f}")
+        elev_item.setFlags(elev_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.results_table.setItem(row, 2, elev_item)
+
+        # Lat
+        lat_item = QTableWidgetItem(f"{lat:.6f}")
+        lat_item.setFlags(lat_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.results_table.setItem(row, 3, lat_item)
+
+        # Lon
+        lon_item = QTableWidgetItem(f"{lon:.6f}")
+        lon_item.setFlags(lon_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.results_table.setItem(row, 4, lon_item)
+
+        # Classification
+        cls_item = QTableWidgetItem(cls_name)
+        cls_item.setFlags(cls_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.results_table.setItem(row, 5, cls_item)
+
+        # Note (read-only display, edited via field below table)
+        note_item = QTableWidgetItem("")
+        note_item.setFlags(note_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.results_table.setItem(row, 6, note_item)
+
+        self._row_notes.append("")
+
+        # Auto-assign designation if type matches and none assigned yet
+        if select_type == "Peak" and self._peak_idx is None:
+            dw.peak_rb.setChecked(True)
+        elif select_type == "Saddle" and self._saddle_idx is None:
+            dw.saddle_rb.setChecked(True)
 
     def set_display_unit(self, unit_label: str, unit_scale: float) -> None:
-        """Update the display unit used by the prominence calculator.
+        """Update display units and refresh elevation column.
 
-        :param unit_label: Short unit string (e.g. "ft (international)", "m").
+        :param unit_label: Short unit string.
         :param unit_scale: Multiply meters by this to get the display unit.
         """
         self._unit_label = unit_label
         self._unit_scale = unit_scale
-        short = self._short_unit()
-        self._peak_row_label.setText(f"Peak ({short}):")
-        self._saddle_row_label.setText(f"Saddle ({short}):")
-        self.peak_elev_edit.setPlaceholderText(short)
-        self.saddle_elev_edit.setPlaceholderText(short)
+        for i, result in enumerate(self._results):
+            result["unit_label"] = unit_label
+            result["unit_scale"] = unit_scale
+            result["elevation_display"] = result["elevation_m"] * unit_scale
+            item = self.results_table.item(i, 2)
+            if item:
+                item.setText(f"{result['elevation_display']:,.2f}")
+        self._update_prominence()
+        self._update_export_string()
 
-    def set_last_result(self, elevation_display: float) -> None:
-        """Store the last query result elevation for copy buttons.
+    def has_unsaved_notes(self) -> bool:
+        """Check if there are unsaved notes."""
+        return bool(self.notes_edit.toPlainText().strip())
 
-        :param elevation_display: Elevation in the current display unit.
-        """
-        self._last_elevation_display = elevation_display
+    def _on_row_changed(self, current_row: int, _col: int, _prev_row: int, _prev_col: int) -> None:
+        if 0 <= current_row < len(self._row_notes):
+            self._row_note_edit.blockSignals(True)
+            self._row_note_edit.setText(self._row_notes[current_row])
+            self._row_note_edit.blockSignals(False)
+            self._row_note_edit.setEnabled(True)
+        else:
+            self._row_note_edit.blockSignals(True)
+            self._row_note_edit.clear()
+            self._row_note_edit.blockSignals(False)
+            self._row_note_edit.setEnabled(False)
+
+    def _on_row_note_changed(self, text: str) -> None:
+        row = self.results_table.currentRow()
+        if 0 <= row < len(self._row_notes):
+            self._row_notes[row] = text
+            item = self.results_table.item(row, 6)
+            if item:
+                item.setText(text)
+
+    def _on_delete_row(self) -> None:
+        row = self.results_table.currentRow()
+        if row < 0 or row >= len(self._results):
+            return
+        self._results.pop(row)
+        self._designation_widgets.pop(row)
+        self._row_notes.pop(row)
+        self.results_table.removeRow(row)
+
+        # Fix up designation indices after removal
+        if self._peak_idx is not None:
+            if self._peak_idx == row:
+                self._peak_idx = None
+            elif self._peak_idx > row:
+                self._peak_idx -= 1
+        if self._saddle_idx is not None:
+            if self._saddle_idx == row:
+                self._saddle_idx = None
+            elif self._saddle_idx > row:
+                self._saddle_idx -= 1
+
+        # Rebind lambdas to correct row indices
+        for i, dw in enumerate(self._designation_widgets):
+            dw.peak_rb.disconnect()
+            dw.saddle_rb.disconnect()
+            dw.peak_rb.toggled.connect(lambda checked, r=i: self._on_peak_toggled(r, checked))
+            dw.saddle_rb.toggled.connect(lambda checked, r=i: self._on_saddle_toggled(r, checked))
+
+        # Rebind type combos
+        for i in range(self.results_table.rowCount()):
+            combo = self.results_table.cellWidget(i, 1)
+            if isinstance(combo, QComboBox):
+                combo.disconnect()
+                combo.currentTextChanged.connect(
+                    lambda text, r=i: self._on_type_changed(r, text)
+                )
+
+        self._update_prominence()
+        self._update_export_string()
+
+    def _on_clear_results(self) -> None:
+        if not self._results:
+            return
+        reply = QMessageBox.question(
+            self,
+            "Clear Results",
+            "Are you sure you want to clear all results?",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if reply == QMessageBox.StandardButton.Ok:
+            self.clear_results()
+
+    def clear_results(self) -> None:
+        """Remove all results from the table."""
+        self._results.clear()
+        self._designation_widgets.clear()
+        self._row_notes.clear()
+        self._peak_idx = None
+        self._saddle_idx = None
+        self.results_table.setRowCount(0)
+        self._row_note_edit.blockSignals(True)
+        self._row_note_edit.clear()
+        self._row_note_edit.setEnabled(False)
+        self._row_note_edit.blockSignals(False)
+        self._update_prominence()
+        self._update_export_string()
+
+    # --- Designation handlers ---
+
+    def _on_peak_toggled(self, row: int, checked: bool) -> None:
+        if checked:
+            if self._peak_idx is not None and self._peak_idx != row:
+                old_dw = self._designation_widgets[self._peak_idx]
+                old_dw.peak_rb.blockSignals(True)
+                old_dw.peak_rb.setChecked(False)
+                old_dw.peak_rb.blockSignals(False)
+            self._peak_idx = row
+        else:
+            if self._peak_idx == row:
+                self._peak_idx = None
+        self._update_prominence()
+        self._update_export_string()
+
+    def _on_saddle_toggled(self, row: int, checked: bool) -> None:
+        if checked:
+            if self._saddle_idx is not None and self._saddle_idx != row:
+                old_dw = self._designation_widgets[self._saddle_idx]
+                old_dw.saddle_rb.blockSignals(True)
+                old_dw.saddle_rb.setChecked(False)
+                old_dw.saddle_rb.blockSignals(False)
+            self._saddle_idx = row
+        else:
+            if self._saddle_idx == row:
+                self._saddle_idx = None
+        self._update_prominence()
+        self._update_export_string()
+
+    def _on_type_changed(self, row: int, new_type: str) -> None:
+        if row < len(self._results):
+            self._results[row]["type"] = new_type
+        dw = self._designation_widgets[row]
+        if new_type == "Peak" and self._peak_idx is None:
+            dw.peak_rb.setChecked(True)
+        elif new_type == "Saddle" and self._saddle_idx is None:
+            dw.saddle_rb.setChecked(True)
+
+    # --- Prominence ---
 
     def _short_unit(self) -> str:
-        """Return a compact unit abbreviation for labels."""
         label = self._unit_label.lower()
         if "survey" in label:
             return "ft-us"
@@ -132,38 +432,56 @@ class ToolsTab(QWidget):
             return "ft"
         return "m"
 
-    def _on_calc_prominence(self) -> None:
-        try:
-            peak = float(self.peak_elev_edit.text())
-            saddle = float(self.saddle_elev_edit.text())
-        except ValueError:
-            self.prom_label.setText("Enter valid numbers")
-            return
-
-        prom = peak - saddle
-        short = self._short_unit()
-        self.prom_label.setText(f"{prom:,.2f} {short}")
-
-    def _copy_to_prominence(self, target: str) -> None:
-        if self._last_elevation_display is None:
-            return
-        val = f"{self._last_elevation_display:.2f}"
-        if target == "peak":
-            self.peak_elev_edit.setText(val)
+    def _update_prominence(self) -> None:
+        if self._peak_idx is not None and self._saddle_idx is not None:
+            peak = self._results[self._peak_idx]
+            saddle = self._results[self._saddle_idx]
+            prom = peak["elevation_display"] - saddle["elevation_display"]
+            short = self._short_unit()
+            self.prom_value_label.setText(f"{prom:,.2f} {short}")
         else:
-            self.saddle_elev_edit.setText(val)
+            self.prom_value_label.setText("—")
+
+    # --- Export ---
+
+    def _on_meta_changed(self) -> None:
+        self._update_export_string()
+
+    def _update_export_string(self) -> None:
+        if self._peak_idx is None or self._saddle_idx is None:
+            self.export_preview.clear()
+            self.copy_export_btn.setEnabled(False)
+            return
+
+        peak = self._results[self._peak_idx]
+        saddle = self._results[self._saddle_idx]
+
+        peak_name = self.peak_name_edit.text().strip()
+        if not peak_name:
+            peak_name = str(round(peak["elevation_display"]))
+
+        loj_id = self.loj_id_edit.text().strip() or "<LoJ_ID>"
+        source = self.source_edit.text().strip() or "<Source>"
+
+        notes = self.notes_edit.toPlainText().strip().replace("\n", " ")
+
+        export = (
+            f"{peak_name}|{loj_id}"
+            f"|{peak['lat']:.6f}|{peak['lon']:.6f}"
+            f"|{peak['elevation_display']:,.2f}"
+            f"|{saddle['lat']:.6f}|{saddle['lon']:.6f}"
+            f"|{saddle['elevation_display']:,.2f}"
+            f"|{source}|{notes}"
+        )
+        self.export_preview.setText(export)
+        self.copy_export_btn.setEnabled(True)
+
+    def _on_copy_export(self) -> None:
+        text = self.export_preview.text()
+        if text:
+            QApplication.clipboard().setText(text)
 
     # --- Notes ---
-
-    def append_note(self, text: str) -> None:
-        """Append a line to the scratch notes.
-
-        :param text: Text to append.
-        """
-        current = self.notes_edit.toPlainText()
-        if current and not current.endswith("\n"):
-            self.notes_edit.append("")
-        self.notes_edit.append(text)
 
     def _on_save_notes(self) -> None:
         text = self.notes_edit.toPlainText().strip()
@@ -172,13 +490,11 @@ class ToolsTab(QWidget):
             return
 
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save Notes", str(Path(self._default_save_dir) / "elidar_notes.txt"),
+            self,
+            "Save Notes",
+            str(Path(self._default_save_dir) / "elidar_notes.txt"),
             "Text Files (*.txt);;All Files (*)",
         )
         if path:
             Path(path).write_text(text, encoding="utf-8")
             logger.info("Notes saved to %s", path)
-
-    def has_unsaved_notes(self) -> bool:
-        """Check if there are unsaved notes."""
-        return bool(self.notes_edit.toPlainText().strip())

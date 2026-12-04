@@ -214,9 +214,8 @@ class MainTab(QWidget):
 
         left_layout.addWidget(self._build_file_group())
         left_layout.addWidget(self._build_query_group())
-        left_layout.addWidget(self._build_options_group())
+        left_layout.addWidget(self._build_options_group(), stretch=1)
         left_layout.addWidget(self._build_action_group())
-        left_layout.addStretch()
 
         # Right panel: 3D view on top, results/prominence on bottom
         right = QWidget()
@@ -357,11 +356,6 @@ class MainTab(QWidget):
         self.result_type_edit.setPlaceholderText("—")
         result_row2.addWidget(QLabel("Type:"))
         result_row2.addWidget(self.result_type_edit)
-
-        self.save_to_notes_btn = QPushButton("Save to Notes")
-        self.save_to_notes_btn.setEnabled(False)
-        self.save_to_notes_btn.clicked.connect(self._on_save_to_notes)
-        result_row2.addWidget(self.save_to_notes_btn)
 
         # --- Log ---
         log_header = QLabel("Log")
@@ -616,6 +610,8 @@ class MainTab(QWidget):
     def _build_query_group(self) -> QGroupBox:
         group = QGroupBox("Query Options")
         form = QFormLayout(group)
+        form.setContentsMargins(4, 4, 4, 4)
+        form.setSpacing(4)
 
         self.guess_center_check = QCheckBox("Use tile center")
         self.guess_center_check.setChecked(True)
@@ -1195,12 +1191,15 @@ class MainTab(QWidget):
             self._update_undo_redo_btns()
 
     def _on_cancel(self) -> None:
-        self.embedded_search.cancel()
-        self._set_search_controls(False)
-        self.find_saddle_btn.setEnabled(False)
+        self.embedded_search.reset_view()
         self._update_mode_label()
-        self.viewer_stack.setCurrentIndex(0)
-        self._log("Search cancelled.\n")
+        self._update_undo_redo_btns()
+        self.exag_slider.setValue(10)
+        self.slice_btn.blockSignals(True)
+        self.slice_btn.setChecked(False)
+        self.slice_btn.blockSignals(False)
+        self.slice_elev_edit.clear()
+        self._log("Reset to original view.\n")
 
     def _on_restart(self) -> None:
         reply = QMessageBox.question(
@@ -1345,7 +1344,6 @@ class MainTab(QWidget):
         self.result_crs_edit.clear()
         self.result_type_edit.clear()
         self._last_result_string = ""
-        self.save_to_notes_btn.setEnabled(False)
 
     def _display_result(self, result: object) -> None:
         if result is None:
@@ -1380,8 +1378,6 @@ class MainTab(QWidget):
             f"{result.location_deg[0]:.6f},{result.location_deg[1]:.6f}, "
             f"Classification: {cls_display}, CRS: {self._last_crs_name}"
         )
-        self.save_to_notes_btn.setEnabled(True)
-
         # Log to terminal (always both units)
         self._log(
             f"[{result.query_type.value.upper()}] "
@@ -1389,8 +1385,12 @@ class MainTab(QWidget):
             f"at ({result.location_deg[0]:.6f}, {result.location_deg[1]:.6f})"
         )
         if self._tools_tab is not None:
-            self._tools_tab.set_last_result(result.elevation_m * unit_scale)
-
-    def _on_save_to_notes(self) -> None:
-        if self._last_result_string and self._tools_tab is not None:
-            self._tools_tab.append_note(self._last_result_string)  # type: ignore[union-attr]
+            self._tools_tab.add_result(
+                elevation_m=result.elevation_m,
+                lat=result.location_deg[0],
+                lon=result.location_deg[1],
+                classification=result.classification,
+                select_type=select_type,
+                unit_label=unit_label,
+                unit_scale=unit_scale,
+            )

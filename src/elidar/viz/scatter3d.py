@@ -346,6 +346,7 @@ def _update_status(plotter: pv.Plotter, lat: float, lon: float, elev_str: str, c
         shadow=True,
         name="status",
     )
+    plotter.render()
 
 
 def _flash_message(plotter: pv.Plotter, message: str) -> None:
@@ -358,6 +359,7 @@ def _flash_message(plotter: pv.Plotter, message: str) -> None:
         shadow=True,
         name="warning",
     )
+    plotter.render()
 
 
 def _find_picked_index(
@@ -1334,6 +1336,34 @@ class EmbeddedSearch:
         if self._active and self._working_cloud is not None:
             self._preserve_camera = True
             self._render()
+
+    def reset_view(self) -> None:
+        """Restore the original unzoomed cloud without clearing state."""
+        if self._original_cloud is None:
+            return
+        self._working_cloud = self._original_cloud
+        self._picked_point = None
+        self._pick_idx = None
+        self._selected_lat = None
+        self._selected_lon = None
+        self._selected_z = None
+        self._path_latlons = None
+        self._peak_a_latlon = None
+        self._peak_b_latlon = None
+        self._dist_lines = []
+        self._undo_stack = []
+        self._redo_stack = []
+        for a in self._marker_actors:
+            try:
+                self.plotter.remove_actor(a)
+            except (KeyError, ValueError):
+                pass
+        self._marker_actors = []
+        self._z_exaggeration = 1.0
+        self._slice_elevation = None
+        self._slice_show_above = True
+        self._render()
+        self._show_accepted_labels()
 
     def cancel(self) -> None:
         """Clear state and blank the viewer."""
