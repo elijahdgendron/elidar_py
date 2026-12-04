@@ -107,27 +107,34 @@ class ToolsTab(QWidget):
         self.results_table.currentCellChanged.connect(self._on_row_changed)
         layout.addWidget(self.results_table, stretch=1)
 
-        # Row note — separate from table to avoid cell-widget segfaults
-        note_row = QHBoxLayout()
-        note_row.addWidget(QLabel("Row Note:"))
+        self._row_edit_group = QGroupBox("Row Edit")
+        self._row_edit_group.setEnabled(False)
+        row_edit_lay = QHBoxLayout(self._row_edit_group)
+        row_edit_lay.setContentsMargins(4, 2, 4, 2)
+
+        row_edit_lay.addWidget(QLabel("Type:"))
+        self._row_type_combo = QComboBox()
+        self._row_type_combo.addItems(["Peak", "Saddle", "Manual"])
+        self._row_type_combo.setFixedWidth(80)
+        self._row_type_combo.currentTextChanged.connect(self._on_row_type_changed)
+        row_edit_lay.addWidget(self._row_type_combo)
+
+        row_edit_lay.addWidget(QLabel("Note:"))
         self._row_note_edit = QLineEdit()
-        self._row_note_edit.setPlaceholderText("Select a row to add a note")
-        self._row_note_edit.setEnabled(False)
+        self._row_note_edit.setPlaceholderText("Select a row")
         self._row_note_edit.textChanged.connect(self._on_row_note_changed)
-        note_row.addWidget(self._row_note_edit)
-        layout.addLayout(note_row)
+        row_edit_lay.addWidget(self._row_note_edit)
 
-        self._row_notes: list[str] = []
-
-        table_btn_row = QHBoxLayout()
-        delete_row_btn = QPushButton("Delete Selected")
+        delete_row_btn = QPushButton("Delete")
         delete_row_btn.clicked.connect(self._on_delete_row)
-        table_btn_row.addWidget(delete_row_btn)
+        row_edit_lay.addWidget(delete_row_btn)
 
         clear_results_btn = QPushButton("Clear All")
         clear_results_btn.clicked.connect(self._on_clear_results)
-        table_btn_row.addWidget(clear_results_btn)
-        layout.addLayout(table_btn_row)
+        row_edit_lay.addWidget(clear_results_btn)
+        layout.addWidget(self._row_edit_group)
+
+        self._row_notes: list[str] = []
 
         # --- Prominence ---
         prom_row = QHBoxLayout()
@@ -231,14 +238,10 @@ class ToolsTab(QWidget):
         self._designation_widgets.append(dw)
         self.results_table.setCellWidget(row, 0, dw)
 
-        # Type (editable combo)
-        type_combo = QComboBox()
-        type_combo.addItems(["Peak", "Saddle", "Manual"])
-        type_combo.setCurrentText(select_type)
-        type_combo.currentTextChanged.connect(
-            lambda text, r=row: self._on_type_changed(r, text)
-        )
-        self.results_table.setCellWidget(row, 1, type_combo)
+        # Type (read-only display, edited via combo below table)
+        type_item = QTableWidgetItem(select_type)
+        type_item.setFlags(type_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.results_table.setItem(row, 1, type_item)
 
         # Elevation
         elev_item = QTableWidgetItem(f"{elev_display:,.2f}")
@@ -296,16 +299,31 @@ class ToolsTab(QWidget):
         return bool(self.notes_edit.toPlainText().strip())
 
     def _on_row_changed(self, current_row: int, _col: int, _prev_row: int, _prev_col: int) -> None:
-        if 0 <= current_row < len(self._row_notes):
+        if 0 <= current_row < len(self._results):
+            self._row_edit_group.setEnabled(True)
+
+            self._row_type_combo.blockSignals(True)
+            self._row_type_combo.setCurrentText(self._results[current_row]["type"])
+            self._row_type_combo.blockSignals(False)
+
             self._row_note_edit.blockSignals(True)
             self._row_note_edit.setText(self._row_notes[current_row])
             self._row_note_edit.blockSignals(False)
-            self._row_note_edit.setEnabled(True)
         else:
+            self._row_edit_group.setEnabled(False)
+
+            self._row_type_combo.blockSignals(True)
+            self._row_type_combo.setCurrentIndex(0)
+            self._row_type_combo.blockSignals(False)
+
             self._row_note_edit.blockSignals(True)
             self._row_note_edit.clear()
             self._row_note_edit.blockSignals(False)
-            self._row_note_edit.setEnabled(False)
+
+    def _on_row_type_changed(self, text: str) -> None:
+        row = self.results_table.currentRow()
+        if 0 <= row < len(self._results):
+            self._on_type_changed(row, text)
 
     def _on_row_note_changed(self, text: str) -> None:
         row = self.results_table.currentRow()
@@ -336,21 +354,12 @@ class ToolsTab(QWidget):
             elif self._saddle_idx > row:
                 self._saddle_idx -= 1
 
-        # Rebind lambdas to correct row indices
+        # Rebind designation lambdas to correct row indices
         for i, dw in enumerate(self._designation_widgets):
             dw.peak_rb.disconnect()
             dw.saddle_rb.disconnect()
             dw.peak_rb.toggled.connect(lambda checked, r=i: self._on_peak_toggled(r, checked))
             dw.saddle_rb.toggled.connect(lambda checked, r=i: self._on_saddle_toggled(r, checked))
-
-        # Rebind type combos
-        for i in range(self.results_table.rowCount()):
-            combo = self.results_table.cellWidget(i, 1)
-            if isinstance(combo, QComboBox):
-                combo.disconnect()
-                combo.currentTextChanged.connect(
-                    lambda text, r=i: self._on_type_changed(r, text)
-                )
 
         self._update_prominence()
         self._update_export_string()
@@ -376,9 +385,12 @@ class ToolsTab(QWidget):
         self._peak_idx = None
         self._saddle_idx = None
         self.results_table.setRowCount(0)
+        self._row_edit_group.setEnabled(False)
+        self._row_type_combo.blockSignals(True)
+        self._row_type_combo.setCurrentIndex(0)
+        self._row_type_combo.blockSignals(False)
         self._row_note_edit.blockSignals(True)
         self._row_note_edit.clear()
-        self._row_note_edit.setEnabled(False)
         self._row_note_edit.blockSignals(False)
         self._update_prominence()
         self._update_export_string()
@@ -416,6 +428,9 @@ class ToolsTab(QWidget):
     def _on_type_changed(self, row: int, new_type: str) -> None:
         if row < len(self._results):
             self._results[row]["type"] = new_type
+            item = self.results_table.item(row, 1)
+            if item:
+                item.setText(new_type)
         dw = self._designation_widgets[row]
         if new_type == "Peak" and self._peak_idx is None:
             dw.peak_rb.setChecked(True)
