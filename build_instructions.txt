@@ -1,0 +1,6 @@
+On windows, do the following steps to build the exe:
+
+python -m venv env
+env\Scripts\activate
+pip install -e .[gui|build]
+>pyinstaller --onefile src/elidar/__main__.py --name elidar
