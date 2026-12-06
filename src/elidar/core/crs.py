@@ -24,12 +24,6 @@ from elidar.core.types import CrsInfo
 
 logger = logging.getLogger(__name__)
 
-try:
-    _proj_data = pyproj.datadir.get_data_dir()
-    logger.info("PROJ data directory: %s (exists: %s)", _proj_data, Path(_proj_data).exists())
-except Exception as e:
-    logger.warning("Could not locate PROJ data directory: %s", e)
-
 # GeoTIFF key IDs used in LAS GeoKeyDirectoryTag VLRs
 _PROJECTED_CS_TYPE_GEO_KEY = 3072
 _GEOGRAPHIC_TYPE_GEO_KEY = 2048
@@ -144,9 +138,18 @@ def _try_wkt_vlr(vlrs: list) -> pyproj.CRS | None:
 def _try_geokey_vlr(vlrs: list) -> pyproj.CRS | None:
     """Try to extract CRS from GeoKeyDirectoryTag VLR."""
     for vlr in vlrs:
+        # laspy's parsed GeoKeyDirectoryVlr has a geo_keys attribute
+        if hasattr(vlr, "geo_keys"):
+            keys: dict[int, int] = {}
+            for entry in vlr.geo_keys:
+                keys[entry.id] = entry.value_offset
+            return _crs_from_geokeys(keys)
+
+        # Raw VLR fallback
         if (
             getattr(vlr, "user_id", "").strip() == _LASF_PROJECTION_USER_ID
             and vlr.record_id == _GEO_KEY_DIRECTORY_TAG_RECORD_ID
+            and hasattr(vlr, "record_data")
         ):
             data = np.frombuffer(vlr.record_data, dtype=np.uint16)
             if len(data) < 4:
@@ -161,20 +164,30 @@ def _try_geokey_vlr(vlrs: list) -> pyproj.CRS | None:
                 key_id = data[offset]
                 value = data[offset + 3]
                 keys[key_id] = value
+            return _crs_from_geokeys(keys)
 
-            epsg = keys.get(_PROJECTED_CS_TYPE_GEO_KEY)
-            if epsg and epsg != 0 and epsg != 32767:
-                try:
-                    return pyproj.CRS.from_epsg(epsg)
-                except pyproj.exceptions.CRSError:
-                    logger.debug("Invalid projected EPSG code: %d", epsg)
+    return None
 
-            epsg = keys.get(_GEOGRAPHIC_TYPE_GEO_KEY)
-            if epsg and epsg != 0 and epsg != 32767:
-                try:
-                    return pyproj.CRS.from_epsg(epsg)
-                except pyproj.exceptions.CRSError:
-                    logger.debug("Invalid geographic EPSG code: %d", epsg)
+
+def _crs_from_geokeys(keys: dict[int, int]) -> pyproj.CRS | None:
+    """Look up a CRS from parsed GeoKey entries.
+
+    :param keys: Mapping of GeoKey IDs to values.
+    :return: pyproj CRS if a valid EPSG code is found, None otherwise.
+    """
+    epsg = keys.get(_PROJECTED_CS_TYPE_GEO_KEY)
+    if epsg and epsg != 0 and epsg != 32767:
+        try:
+            return pyproj.CRS.from_epsg(epsg)
+        except pyproj.exceptions.CRSError:
+            logger.debug("Invalid projected EPSG code: %d", epsg)
+
+    epsg = keys.get(_GEOGRAPHIC_TYPE_GEO_KEY)
+    if epsg and epsg != 0 and epsg != 32767:
+        try:
+            return pyproj.CRS.from_epsg(epsg)
+        except pyproj.exceptions.CRSError:
+            logger.debug("Invalid geographic EPSG code: %d", epsg)
 
     return None
 
