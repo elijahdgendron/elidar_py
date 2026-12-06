@@ -24,6 +24,12 @@ from elidar.core.types import CrsInfo
 
 logger = logging.getLogger(__name__)
 
+try:
+    _proj_data = pyproj.datadir.get_data_dir()
+    logger.info("PROJ data directory: %s (exists: %s)", _proj_data, Path(_proj_data).exists())
+except Exception as e:
+    logger.warning("Could not locate PROJ data directory: %s", e)
+
 # GeoTIFF key IDs used in LAS GeoKeyDirectoryTag VLRs
 _PROJECTED_CS_TYPE_GEO_KEY = 3072
 _GEOGRAPHIC_TYPE_GEO_KEY = 2048
@@ -105,7 +111,7 @@ def _try_crs_from_laz(las_path: Path) -> CrsInfo | None:
                     source="laz_vlr",
                 )
     except Exception:
-        logger.debug("Failed to read CRS from LAZ VLRs", exc_info=True)
+        logger.warning("Failed to read CRS from LAZ VLRs", exc_info=True)
 
     return None
 
