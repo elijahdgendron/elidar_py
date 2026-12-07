@@ -235,11 +235,26 @@ class MainTab(QWidget):
         self.plotter.set_background("black")
         self.viewer_stack.addWidget(self.plotter)
 
+        # Qt overlay labels (VTK add_text is invisible on some Windows configs)
+        self._mode_overlay = QLabel(self.plotter)
+        self._mode_overlay.setStyleSheet(
+            "color: red; font-size: 13px; font-weight: bold; background: transparent;"
+        )
+        self._mode_overlay.move(8, 4)
+        self._mode_overlay.hide()
+
+        self._status_overlay = QLabel(self.plotter)
+        self._status_overlay.setStyleSheet(
+            "color: yellow; font-size: 13px; font-weight: bold; background: transparent;"
+        )
+        self._status_overlay.hide()
+
         self.embedded_search = EmbeddedSearch(
             self.plotter,
             on_status=self._on_search_status,
             on_result=self._on_search_result,
             on_render=self._update_mode_label,
+            on_pick_status=self._on_pick_status,
         )
 
         # Search control buttons
@@ -775,6 +790,7 @@ class MainTab(QWidget):
 
     def _on_clear_overlays(self) -> None:
         self.embedded_search.clear_overlays()
+        self._status_overlay.hide()
         self._clear_result_fields()
         self._update_undo_redo_btns()
 
@@ -979,10 +995,7 @@ class MainTab(QWidget):
 
     def _update_mode_label(self) -> None:
         if not self.embedded_search.is_active:
-            try:
-                self.plotter.remove_actor("mode_text")
-            except (KeyError, ValueError):
-                pass
+            self._mode_overlay.hide()
             return
         if self.embedded_search.is_subsampled:
             text = "CLICK TO DOWNSELECT"
@@ -990,14 +1003,12 @@ class MainTab(QWidget):
         else:
             text = "CLICK TO SELECT OR DOWNSELECT"
             color = "lime"
-        self.plotter.add_text(
-            text,
-            position="upper_left",
-            font_size=10,
-            color=color,
-            shadow=True,
-            name="mode_text",
+        self._mode_overlay.setText(text)
+        self._mode_overlay.setStyleSheet(
+            f"color: {color}; font-size: 13px; font-weight: bold; background: transparent;"
         )
+        self._mode_overlay.adjustSize()
+        self._mode_overlay.show()
 
         # Enable saddle when at full resolution (not subsampled) and enough points
         n = self.embedded_search.visible_point_count
@@ -1093,12 +1104,14 @@ class MainTab(QWidget):
     def _on_done(self) -> None:
         result = self.embedded_search.done()
         if result is not None:
+            self._status_overlay.hide()
             self._update_mode_label()
             self.exag_slider.setValue(10)  # Reset to 1.0x
             self._update_undo_redo_btns()
 
     def _on_cancel(self) -> None:
         self.embedded_search.reset_view()
+        self._status_overlay.hide()
         self._update_mode_label()
         self._update_undo_redo_btns()
         self.exag_slider.setValue(10)
@@ -1124,6 +1137,8 @@ class MainTab(QWidget):
         self.embedded_search.cancel()
         self._set_search_controls(False)
         self.find_saddle_btn.setEnabled(False)
+        self._status_overlay.hide()
+        self._mode_overlay.hide()
         self._update_mode_label()
         self._clear_result_fields()
         self.file_list.clear()
@@ -1225,6 +1240,14 @@ class MainTab(QWidget):
         elif msg.startswith("Selected:"):
             self._last_select_type = "Manual"
         self._log(msg + "\n")
+
+    def _on_pick_status(self, text: str) -> None:
+        """Update the yellow pick-info overlay on the viewport."""
+        self._status_overlay.setText(text)
+        self._status_overlay.adjustSize()
+        self._status_overlay.move(8, self.plotter.height() - self._status_overlay.height() - 4)
+        self._status_overlay.show()
+        self._status_overlay.raise_()
 
     def _on_search_result(self, pick: PickResult) -> None:
         result = QueryResult(

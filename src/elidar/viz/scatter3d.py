@@ -10,7 +10,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
 from elidar.core.crs import CrsInfo
-from elidar.core.types import ColorScale, DEFAULT_CMAP, DEFAULT_CLASS_CMAPS, M2FT, PointCloudData, QueryOptions, SURFACE_CLASSES
+from elidar.core.types import ColorScale, DEFAULT_CMAP, DEFAULT_CLASS_CMAPS, PointCloudData, QueryOptions, SURFACE_CLASSES
 from elidar.viz.colormaps import get_colormap, stretch_colormap
 
 logger = logging.getLogger(__name__)
@@ -71,19 +71,10 @@ def _subsample(cloud: PointCloudData, n: int) -> PointCloudData:
     return cloud.subset(mask)
 
 
-def _update_status(plotter: pv.Plotter, lat: float, lon: float, elev_str: str, cls_name: str = "") -> None:
-    """Update the status text after a point is picked."""
+def _format_pick_status(lat: float, lon: float, elev_str: str, cls_name: str = "") -> str:
+    """Format the pick status string."""
     cls_part = f"[{cls_name}]  " if cls_name else ""
-    status = f"{cls_part}{lat:.6f}, {lon:.6f}  {elev_str}"
-    plotter.add_text(
-        status,
-        position="lower_left",
-        font_size=10,
-        color="yellow",
-        shadow=True,
-        name="status",
-    )
-    plotter.render()
+    return f"{cls_part}{lat:.6f}, {lon:.6f}  {elev_str}"
 
 
 def _find_picked_index(
@@ -125,6 +116,7 @@ class EmbeddedSearch:
     :param plotter: A pyvista plotter (``pyvistaqt.QtInteractor`` or ``pv.Plotter``).
     :param on_status: Callback invoked with a status string on each pick / zoom.
     :param on_result: Callback invoked with the final ``PickResult`` on done.
+    :param on_pick_status: Callback invoked with formatted pick text for viewport overlay.
     """
 
     def __init__(
@@ -133,9 +125,11 @@ class EmbeddedSearch:
         on_status: callable | None = None,
         on_result: callable | None = None,
         on_render: callable | None = None,
+        on_pick_status: callable | None = None,
     ) -> None:
         self.plotter = plotter
         self.on_status = on_status
+        self.on_pick_status = on_pick_status
         self.on_result = on_result
         self.on_render = on_render
 
@@ -316,7 +310,7 @@ class EmbeddedSearch:
         self._peak_a_latlon = None
         self._peak_b_latlon = None
         # Remove named actors
-        for name in ("saddle_path", "status"):
+        for name in ("saddle_path",):
             try:
                 self.plotter.remove_actor(name)
             except (KeyError, ValueError):
@@ -452,11 +446,10 @@ class EmbeddedSearch:
             elev_display = f"{z_m * self._unit_scale:.2f} {self._display_unit}"
         else:
             elev_display = f"{z_m:.2f} m"
-        elev_log = f"{z_m:.2f} m ({z_m * M2FT:.2f} ft)"
-        _update_status(self.plotter, self._selected_lat, self._selected_lon, elev_display, cls_name)
+        self._emit_pick_status(self._selected_lat, self._selected_lon, elev_display, cls_name)
         self._emit_status(
             f"Peak found: {cls_name}  {self._selected_lat:.6f}, "
-            f"{self._selected_lon:.6f}  Elev: {elev_log}"
+            f"{self._selected_lon:.6f}  Elev: {elev_display}"
         )
 
     def find_saddle(
@@ -889,7 +882,7 @@ class EmbeddedSearch:
             elev_display = f"{z_m * self._unit_scale:.2f} {self._display_unit}"
         else:
             elev_display = f"{z_m:.2f} m"
-        _update_status(self.plotter, self._selected_lat, self._selected_lon, elev_display, cls_name)
+        self._emit_pick_status(self._selected_lat, self._selected_lon, elev_display, cls_name)
 
     def _show_selection_marker(self) -> None:
         """Show a marker at the current _selected_lat/lon/z."""
@@ -1024,7 +1017,7 @@ class EmbeddedSearch:
             )
 
             if self._display_unit != "m":
-                elev_str = f"{result.z * M2FT:.1f} ft"
+                elev_str = f"{result.z * self._unit_scale:.1f} {self._display_unit}"
             else:
                 elev_str = f"{result.z:.1f} m"
 
@@ -1595,11 +1588,15 @@ class EmbeddedSearch:
             elev_display = f"{z_m * self._unit_scale:.2f} {self._display_unit}"
         else:
             elev_display = f"{z_m:.2f} m"
-        elev_log = f"{z_m:.2f} m ({z_m * M2FT:.2f} ft)"
-        _update_status(self.plotter, real_lat, real_lon, elev_display, cls_name)
+        self._emit_pick_status(real_lat, real_lon, elev_display, cls_name)
 
-        status = f"Selected: {cls_name}  {real_lat:.6f}, {real_lon:.6f}  Elev: {elev_log}"
+        status = f"Selected: {cls_name}  {real_lat:.6f}, {real_lon:.6f}  Elev: {elev_display}"
         self._emit_status(status)
+
+    def _emit_pick_status(self, lat: float, lon: float, elev_str: str, cls_name: str = "") -> None:
+        text = _format_pick_status(lat, lon, elev_str, cls_name)
+        if self.on_pick_status:
+            self.on_pick_status(text)
 
     def _emit_status(self, msg: str) -> None:
         if self.on_status:
