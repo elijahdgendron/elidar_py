@@ -286,19 +286,6 @@ Click **[Screenshot]** to save the current 3D view as a PNG file. The save dialo
 
 ---
 
-## Command Line
-
-```bash
-elidar                    # Launch GUI (default)
-elidar gui                # Launch GUI (explicit)
-elidar peak --lat 48.77 --lon -121.81 --las file.laz --radius 0.002
-elidar search --lat 48.77 --lon -121.81 --las file.laz
-elidar peak --las tile1.laz tile2.laz --lat 38.83 --lon -104.91
-elidar prominence 10725.0 10200.0
-```
-
----
-
 ## Technical Notes
 
 ### CRS Handling
@@ -340,13 +327,7 @@ The build takes 10-30 minutes on the first run (Nuitka compiles Python to C, the
 ### Output
 
 - `dist/ELiDAR.exe` -- a single standalone executable (expected 500MB-1GB due to VTK and Open3D)
-- Double-click to launch the GUI, or run from a terminal for CLI mode:
-
-```bash
-ELiDAR.exe                    # Launch GUI
-ELiDAR.exe --help             # Show CLI help
-ELiDAR.exe peak --lat 48.77 --lon -121.81 --las file.laz
-```
+- Double-click to launch the GUI
 
 ### Troubleshooting
 

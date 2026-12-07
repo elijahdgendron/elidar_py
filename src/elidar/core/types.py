@@ -14,8 +14,6 @@ class QueryType(str, Enum):
     """LiDAR query algorithm."""
 
     SEARCH = "search"
-    PEAK = "peak"
-    POINT = "point"
 
 
 class ColorScale(str, Enum):

@@ -1,11 +1,8 @@
-"""Core LiDAR query engine -- port of queryLidar.m.
+"""Core LiDAR data loading and spatial filtering.
 
 Loads one or more LAS/LAZ files, resolves each file's CRS independently,
-reprojects to lat/lon, normalizes elevation to meters, filters and cleans
-the merged point cloud, then executes one of three query modes:
-  - peak: find the local maximum elevation
-  - point: find the closest LiDAR return to the query location
-  - search: interactive 3D point picking
+reprojects to lat/lon, normalizes elevation to meters, and filters the
+merged point cloud spatially.
 """
 
 from __future__ import annotations
@@ -16,85 +13,14 @@ from pathlib import Path
 import laspy
 import numpy as np
 
-from elidar.core import cleaning
 from elidar.core.crs import make_transformer, resolve_crs
 from elidar.core.types import (
-    M2FT,
     CrsInfo,
     PointCloudData,
     QueryOptions,
-    QueryResult,
-    QueryType,
 )
 
 logger = logging.getLogger(__name__)
-
-
-def query_lidar(
-    query_lat: float,
-    query_lon: float,
-    query_type: QueryType | str,
-    las_path: str | Path | list[str | Path],
-    options: QueryOptions | None = None,
-) -> QueryResult | None:
-    """Query one or more LiDAR datasets at or around a geographic point.
-
-    When multiple files are provided, each is loaded and reprojected
-    independently (they may have different CRS), then merged before
-    querying. Elevations are normalized to meters internally.
-
-    :param query_lat: Latitude of query in degrees (-90 to 90).
-    :param query_lon: Longitude of query in degrees (-180 to 180).
-    :param query_type: Query algorithm ("peak", "point", or "search").
-    :param las_path: Path(s) to LAS/LAZ file(s). Single path or list.
-    :param options: Query configuration. Uses defaults if None.
-    :return: QueryResult with elevation and position, or None if cancelled/no data.
-    :raises FileNotFoundError: If any LAS file does not exist.
-    :raises ValueError: If CRS cannot be determined for any file.
-    """
-    if options is None:
-        options = QueryOptions()
-
-    if isinstance(query_type, str):
-        query_type = QueryType(query_type.lower())
-
-    paths = _normalize_paths(las_path)
-
-    cloud, display_crs = _load_and_merge(paths, options)
-    logger.info("Total loaded: %d points from %d file(s)", cloud.n_points, len(paths))
-
-    if options.center:
-        query_lat = float(np.mean(cloud.lat))
-        query_lon = float(np.mean(cloud.lon))
-        logger.info("Using dataset center: lat=%.6f, lon=%.6f", query_lat, query_lon)
-
-    cloud = _spatial_filter(cloud, query_lat, query_lon, options.query_radius_deg)
-    if cloud.n_points == 0:
-        logger.warning("Query point is not within the LAS data extent")
-        return None
-
-    logger.info("Points within query radius: %d", cloud.n_points)
-
-    if options.clean_data:
-        cloud = cleaning.clean(
-            cloud,
-            num_neighbors=options.filter_num_neighbors,
-            std_ratio=options.filter_threshold,
-        )
-        logger.info("After cleaning: %d points", cloud.n_points)
-
-    if cloud.n_points == 0:
-        logger.warning("No points remaining after cleaning")
-        return None
-
-    if query_type == QueryType.PEAK:
-        return _query_peak(cloud, display_crs)
-    elif query_type == QueryType.POINT:
-        return _query_point(cloud, display_crs, query_lat, query_lon)
-    elif query_type == QueryType.SEARCH:
-        return _query_search(cloud, display_crs, options)
-    else:
-        raise ValueError(f"Unknown query type: {query_type}")
 
 
 def _normalize_paths(las_path: str | Path | list[str | Path]) -> list[Path]:
@@ -287,128 +213,3 @@ def _spatial_filter(
     dist_m = np.sqrt(dlat_m ** 2 + dlon_m ** 2)
     mask = dist_m <= radius_m
     return cloud.subset(mask)
-
-
-def _elevation_to_result(
-    z_value: float,
-    lat: float,
-    lon: float,
-    crs_info: CrsInfo,
-    query_type: QueryType,
-) -> QueryResult:
-    """Convert an elevation to a QueryResult with both m and ft.
-
-    For single-file queries the z_value is in the file's native unit.
-    For multi-file merges the z_value is already in meters.
-
-    :param z_value: Elevation value.
-    :param lat: Latitude in degrees.
-    :param lon: Longitude in degrees.
-    :param crs_info: CRS info for unit interpretation and display.
-    :param query_type: The query mode that produced this result.
-    :return: QueryResult with elevation in both meters and feet.
-    """
-    if crs_info.is_foot:
-        elevation_ft = float(z_value)
-        elevation_m = float(z_value) * crs_info.unit_to_meters
-    else:
-        elevation_m = float(z_value)
-        elevation_ft = float(z_value) * M2FT
-
-    return QueryResult(
-        elevation_m=elevation_m,
-        elevation_ft=elevation_ft,
-        location_local=(float(lat), float(lon)),
-        location_deg=(float(lat), float(lon)),
-        query_type=query_type,
-    )
-
-
-def _query_peak(cloud: PointCloudData, crs_info: CrsInfo) -> QueryResult:
-    """Find the point with the highest elevation.
-
-    :param cloud: Filtered and cleaned point cloud.
-    :param crs_info: CRS info for unit conversion.
-    :return: QueryResult for the highest point.
-    """
-    ix = int(np.argmax(cloud.z))
-    logger.info(
-        "Peak found: z=%.4f at lat=%.6f, lon=%.6f",
-        cloud.z[ix],
-        cloud.lat[ix],
-        cloud.lon[ix],
-    )
-
-    return _elevation_to_result(
-        z_value=cloud.z[ix],
-        lat=cloud.lat[ix],
-        lon=cloud.lon[ix],
-        crs_info=crs_info,
-        query_type=QueryType.PEAK,
-    )
-
-
-def _query_point(
-    cloud: PointCloudData,
-    crs_info: CrsInfo,
-    query_lat: float,
-    query_lon: float,
-) -> QueryResult:
-    """Find the closest LiDAR return to the query location.
-
-    :param cloud: Filtered and cleaned point cloud.
-    :param crs_info: CRS info for unit conversion.
-    :param query_lat: Query latitude in degrees.
-    :param query_lon: Query longitude in degrees.
-    :return: QueryResult for the closest point.
-    """
-    dist = np.sqrt((cloud.lat - query_lat) ** 2 + (cloud.lon - query_lon) ** 2)
-    ix = int(np.argmin(dist))
-    logger.info(
-        "Closest point: z=%.4f at lat=%.6f, lon=%.6f (dist=%.8f deg)",
-        cloud.z[ix],
-        cloud.lat[ix],
-        cloud.lon[ix],
-        dist[ix],
-    )
-
-    return _elevation_to_result(
-        z_value=cloud.z[ix],
-        lat=cloud.lat[ix],
-        lon=cloud.lon[ix],
-        crs_info=crs_info,
-        query_type=QueryType.POINT,
-    )
-
-
-def _query_search(
-    cloud: PointCloudData,
-    crs_info: CrsInfo,
-    options: QueryOptions,
-) -> QueryResult | None:
-    """Interactive 3D point selection with zoom loop.
-
-    :param cloud: Filtered and cleaned point cloud.
-    :param crs_info: CRS info for unit conversion and display.
-    :param options: Query options including zoom scale and colorscale.
-    :return: QueryResult for the selected point, or None if cancelled.
-    """
-    try:
-        from elidar.viz.scatter3d import interactive_search
-    except ImportError:
-        raise ImportError(
-            "Search mode requires visualization dependencies. "
-            "Install with: pip install elidar[viz]"
-        )
-
-    pick = interactive_search(cloud, crs_info, options)
-    if pick is None:
-        return None
-
-    return _elevation_to_result(
-        z_value=pick.z,
-        lat=pick.lat,
-        lon=pick.lon,
-        crs_info=crs_info,
-        query_type=QueryType.SEARCH,
-    )

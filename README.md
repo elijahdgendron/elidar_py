@@ -20,10 +20,6 @@ source env/bin/activate       # Linux/Mac
 pip install -e ".[gui]"       # Full install with GUI
 ```
 
-For CLI-only (no GUI):
-```bash
-pip install -e ".[viz]"       # Core + CLI + interactive search
-```
 
 ## Data Sources
 
