@@ -6,7 +6,7 @@ A step-by-step guide to finding peak and saddle elevations and calculating topog
 
 ## Getting Started
 
-### Installing
+### Installing (if not using .exe)
 
 ```bash
 cd elidar_py
@@ -43,8 +43,8 @@ This tutorial walks through a typical session: loading data, finding a peak, fin
 ### 1. Load Your Data
 
 1. Click **Add Files** (for specific files) or **Add Folder** (to load all LAZ/LAS files in a directory).
-2. Leave **Use tile center** checked unless you need to target a specific coordinate.
-3. Set the **Search Radius** to control how much of the data to load. The default (0.05 degrees) covers roughly a 5 km area. Use a smaller radius for faster loading or a larger one to see more terrain.
+2. (Dev) Leave **Use tile center** checked unless you need to target a specific coordinate.
+3. (Dev) Set the **Search Radius** to control how much of the data to load. The default (0.05 degrees) covers roughly a 5 km area. Use a smaller radius for faster loading or a larger one to see more terrain.
 4. Click **Load**.
 
 The 3D viewer will display the point cloud colored by elevation. The red text "CLICK TO DOWNSELECT" means the view is subsampled for performance -- you'll need to zoom in before making precise selections.
@@ -56,7 +56,7 @@ The 3D viewer will display the point cloud colored by elevation. The red text "C
 - **Middle-drag** to pan.
 - Click **3D** to reset to an isometric view, or **Top** for a map-style overhead view.
 
-Use the **Z Exaggeration** slider (right side) to amplify vertical relief. This makes subtle ridges and saddles much easier to see. It resets to 1x when you accept a selection.
+Use the **Z Exaggeration** slider (right side) to amplify vertical relief. This makes subtle ridges and saddles easier to see. It resets to 1x when you accept a selection.
 
 ### 3. Find the Peak
 
@@ -75,9 +75,9 @@ The initial view is usually subsampled. Zoom in to get full-resolution data arou
 - Press **Z** (or click **Zoom**) for a coarse zoom (default 2x).
 - Press **F** (or click **Fine**) for a smaller zoom (default 1.3x).
 
-Repeat until the status text changes from red "CLICK TO DOWNSELECT" to green "CLICK TO SELECT OR DOWNSELECT". At full resolution, you can make precise selections.
+Repeat until the status text changes from red "CLICK TO DOWNSELECT" to green "CLICK TO SELECT OR DOWNSELECT". This occurs when the number of points in the FOV falls below the maximum point limit, and all returns are being rendered.
 
-If Auto Peak is available at full resolution, click it again to find the true highest point in the zoomed view.
+If Auto Peak is available at full resolution, click it again to find the true highest point in the zoomed view. Note that this may not be the point you want to select. Look at additional data classifications, for cairns/man-made monuments, erronious returns, and reference pictures/satellite imagery.
 
 ### 5. Accept the Peak
 
@@ -108,8 +108,7 @@ You don't need to click the exact summits -- any points on opposite sides of the
 
 Just like the peak:
 1. Zoom in with **Z** / **F** to reach full resolution.
-2. Optionally run **Auto Peak** at full resolution to find the precise lowest point.
-3. Press **D** to accept.
+2. Press **D** to accept.
 
 If you accidentally click away from the auto-found point, press **R** (Reselect) to restore it.
 
@@ -136,6 +135,8 @@ The **export string** at the bottom auto-generates in pipe-delimited format:
 ```
 PeakName|LoJ_ID|summit_lat|summit_lon|summit_elev|saddle_lat|saddle_lon|saddle_elev|Source|Notes
 ```
+
+This is the format preferred by John Kirk for ingestion by LoJ. If submitting to LoJ, email a list of these strings to him directly.
 
 Click **Copy** to copy it to your clipboard.
 
@@ -232,39 +233,3 @@ Customize overlay colors for picks, markers, paths, and measurement lines.
 | R | Reselect last auto-found point |
 | Escape | Cancel and reset view |
 
----
-
-## Command Line
-
-ELiDAR also works from the terminal without the GUI:
-
-```bash
-# Find the highest point near a coordinate
-elidar peak --lat 48.77 --lon -121.81 --las file.laz
-
-# Interactive 3D point picking (standalone window)
-elidar search --lat 48.77 --lon -121.81 --las file.laz
-
-# Load multiple tiles
-elidar peak --las tile1.laz tile2.laz --lat 38.83 --lon -104.91
-
-# Calculate prominence from known elevations
-elidar prominence 10725.0 10200.0
-
-# Options
-elidar peak --las file.laz --lat 48.77 --lon -121.81 \
-    --radius 0.002 --colorscale turbo --force-unit ft
-```
-
----
-
-## Tips
-
-- **Start with a moderate search radius** (0.01--0.05 degrees). Too large and loading is slow; too small and you might miss the saddle.
-- **Use Z Exaggeration liberally**. At 3--5x, saddles and ridgelines become obvious. It resets on Done, so it won't affect your results.
-- **Color Focus > 1.0** helps distinguish summit points that differ by only a few feet.
-- **Ground-only viewing**: In the Classifications tab, uncheck everything except Ground (class 2). This strips away trees and buildings to reveal the true terrain surface.
-- **Forest colormap**: When viewing unclassified data that is mostly vegetation, the Forest colormap provides a natural-looking green gradient.
-- **Multiple measurements**: Measure doesn't auto-clear. Use **Clear** in the toolbar to remove all overlays, or **Undo** to remove the last one.
-- **If Auto Saddle picks wrong peaks**: Use Manual Saddle to specify exactly which two peaks to connect.
-- **If the CRS can't be detected**: Use the `--force-unit` option (CLI) or the Force Unit dropdown (GUI) to tell ELiDAR what units the data is in. You can also provide a DEM file as a CRS fallback with `--dem`.
