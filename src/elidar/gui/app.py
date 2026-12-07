@@ -31,6 +31,160 @@ from elidar.gui.tools_tab import ToolsTab
 
 logger = logging.getLogger(__name__)
 
+_DARK_STYLESHEET = """
+QWidget {
+    background-color: #2b2b2b;
+    color: #e0e0e0;
+}
+QMainWindow {
+    background-color: #2b2b2b;
+}
+QTabWidget::pane {
+    border: 1px solid #555;
+    background-color: #2b2b2b;
+}
+QTabBar::tab {
+    background-color: #3c3c3c;
+    color: #e0e0e0;
+    padding: 6px 16px;
+    border: 1px solid #555;
+    border-bottom: none;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+}
+QTabBar::tab:selected {
+    background-color: #2b2b2b;
+    border-bottom: 1px solid #2b2b2b;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #444;
+}
+QPushButton {
+    background-color: #3c3c3c;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    padding: 4px 12px;
+    border-radius: 3px;
+}
+QPushButton:hover {
+    background-color: #4a4a4a;
+}
+QPushButton:pressed {
+    background-color: #555;
+}
+QPushButton:checked {
+    background-color: #4a6a8a;
+    border-color: #6a9aca;
+}
+QPushButton:disabled {
+    background-color: #333;
+    color: #666;
+}
+QLineEdit, QDoubleSpinBox, QSpinBox, QTextEdit {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    border-radius: 2px;
+    padding: 2px 4px;
+}
+QLineEdit:read-only {
+    background-color: #2b2b2b;
+}
+QComboBox {
+    background-color: #3c3c3c;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    padding: 2px 6px;
+    border-radius: 2px;
+}
+QComboBox::drop-down {
+    border: none;
+}
+QComboBox QAbstractItemView {
+    background-color: #2b2b2b;
+    color: #e0e0e0;
+    selection-background-color: #4a6a8a;
+}
+QGroupBox {
+    border: 1px solid #555;
+    border-radius: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+    color: #e0e0e0;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+}
+QListWidget {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    border: 1px solid #555;
+}
+QTableWidget {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    gridline-color: #444;
+    border: 1px solid #555;
+}
+QTableWidget::item:selected {
+    background-color: #4a6a8a;
+}
+QHeaderView::section {
+    background-color: #3c3c3c;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    padding: 4px;
+}
+QCheckBox, QRadioButton {
+    color: #e0e0e0;
+}
+QLabel {
+    color: #e0e0e0;
+}
+QSlider::groove:vertical {
+    background: #555;
+    width: 6px;
+    border-radius: 3px;
+}
+QSlider::handle:vertical {
+    background: #888;
+    height: 14px;
+    margin: 0 -4px;
+    border-radius: 7px;
+}
+QScrollBar:vertical {
+    background-color: #2b2b2b;
+    width: 12px;
+}
+QScrollBar::handle:vertical {
+    background-color: #555;
+    border-radius: 4px;
+    min-height: 20px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
+QScrollBar:horizontal {
+    background-color: #2b2b2b;
+    height: 12px;
+}
+QScrollBar::handle:horizontal {
+    background-color: #555;
+    border-radius: 4px;
+    min-width: 20px;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0;
+}
+QToolTip {
+    background-color: #3c3c3c;
+    color: #e0e0e0;
+    border: 1px solid #666;
+}
+"""
+
 
 class ELiDARApp(QMainWindow):
     """Main application window."""
@@ -86,6 +240,7 @@ def run_gui() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("ELiDAR")
     app.setOrganizationName("ELiDAR")
+    app.setStyleSheet(_DARK_STYLESHEET)
 
     _step(5, "Opening window...")
     window = ELiDARApp()

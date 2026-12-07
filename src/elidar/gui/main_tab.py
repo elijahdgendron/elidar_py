@@ -5,7 +5,15 @@ from __future__ import annotations
 import logging
 import os
 import random
+import sys
 from pathlib import Path
+
+
+def _resource_dir() -> Path:
+    """Return the path to the gui/resources directory, frozen or not."""
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / "elidar" / "gui" / "resources"
+    return Path(__file__).parent / "resources"
 
 from PyQt6.QtCore import QObject, Qt, QSettings, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -108,43 +116,6 @@ class _LoadWorker(QThread):
             self.error.emit(str(e))
 
 
-class _QueryWorker(QThread):
-    """Background thread for non-interactive queries (peak/point)."""
-
-    finished = pyqtSignal(object)
-    error = pyqtSignal(str)
-
-    def __init__(
-        self,
-        lat: float,
-        lon: float,
-        query_type: QueryType,
-        las_paths: list[str],
-        options: QueryOptions,
-    ) -> None:
-        super().__init__()
-        self.lat = lat
-        self.lon = lon
-        self.query_type = query_type
-        self.las_paths = las_paths
-        self.options = options
-
-    def run(self) -> None:
-        try:
-            from elidar.core.query import query_lidar
-
-            result = query_lidar(
-                query_lat=self.lat,
-                query_lon=self.lon,
-                query_type=self.query_type,
-                las_path=self.las_paths if len(self.las_paths) > 1 else self.las_paths[0],
-                options=self.options,
-            )
-            self.finished.emit(result)
-        except Exception as e:
-            self.error.emit(str(e))
-
-
 class _AspectRatioWidget(QWidget):
     """Wrapper that enforces a fixed aspect ratio on its child widget."""
 
@@ -213,7 +184,6 @@ class MainTab(QWidget):
         left_layout.setContentsMargins(0, 0, 0, 0)
 
         left_layout.addWidget(self._build_file_group())
-        left_layout.addWidget(self._build_query_group())
         left_layout.addWidget(self._build_options_group(), stretch=1)
         left_layout.addWidget(self._build_action_group())
 
@@ -227,7 +197,7 @@ class MainTab(QWidget):
         self.viewer_stack.setMinimumHeight(300)
 
         # Page 0: placeholder with background image (randomly chosen)
-        self._bg_dir = Path(__file__).parent / "resources"
+        self._bg_dir = _resource_dir()
         bg_files = sorted(self._bg_dir.glob("background_*.png"))
         bg_path = random.choice(bg_files) if bg_files else self._bg_dir / "background_1.png"
         placeholder = QFrame()
@@ -604,56 +574,11 @@ class MainTab(QWidget):
         self.file_list.setMaximumHeight(80)
         layout.addWidget(self.file_list)
 
-
-        return group
-
-    def _build_query_group(self) -> QGroupBox:
-        group = QGroupBox("Query Options")
-        form = QFormLayout(group)
-        form.setContentsMargins(4, 4, 4, 4)
-        form.setSpacing(4)
-
-        self.guess_center_check = QCheckBox("Use tile center")
-        self.guess_center_check.setChecked(True)
-        self.guess_center_check.toggled.connect(self._on_guess_center_toggled)
-        form.addRow(self.guess_center_check)
-
-        self.lat_spin = QDoubleSpinBox()
-        self.lat_spin.setRange(-90.0, 90.0)
-        self.lat_spin.setDecimals(6)
-        self.lat_spin.setValue(float(self.settings.value("last_lat", 48.7768)))
-        self.lat_spin.setEnabled(False)
-        form.addRow("Latitude:", self.lat_spin)
-
-        self.lon_spin = QDoubleSpinBox()
-        self.lon_spin.setRange(-180.0, 180.0)
-        self.lon_spin.setDecimals(6)
-        self.lon_spin.setValue(float(self.settings.value("last_lon", -121.8145)))
-        self.lon_spin.setEnabled(False)
-        form.addRow("Longitude:", self.lon_spin)
-
-        self.radius_spin = QDoubleSpinBox()
-        self.radius_spin.setRange(0.0001, 1.0)
-        self.radius_spin.setDecimals(4)
-        self.radius_spin.setSingleStep(0.001)
-        self.radius_spin.setValue(0.05)
-        form.addRow("Search Radius (deg):", self.radius_spin)
-
-        self.query_type_combo = QComboBox()
-        for qt in QueryType:
-            self.query_type_combo.addItem(qt.value.capitalize(), qt)
-        self.query_type_combo.setCurrentIndex(0)
-        form.addRow("Query Type:", self.query_type_combo)
-
-        self.clean_check = QCheckBox()
+        self.clean_check = QCheckBox("Clean Data")
         self.clean_check.setChecked(True)
-        form.addRow("Clean Data:", self.clean_check)
+        layout.addWidget(self.clean_check)
 
         return group
-
-    def _on_guess_center_toggled(self, checked: bool) -> None:
-        self.lat_spin.setEnabled(not checked)
-        self.lon_spin.setEnabled(not checked)
 
     def _build_options_group(self) -> QGroupBox:
         group = QGroupBox("Display Options")
@@ -940,11 +865,11 @@ class MainTab(QWidget):
             clean_data=self.clean_check.isChecked(),
             colorscale=ColorScale.TURBO,
             filter_ground=False,
-            query_radius_deg=self.radius_spin.value(),
-            zoom_scale=1.0 / self.zoom_spin.value(),  # default for CLI; GUI passes directly
+            query_radius_deg=0.05,
+            zoom_scale=1.0 / self.zoom_spin.value(),
             force_unit=self.unit_combo.currentData(),
             dem_path=None,
-            center=self.guess_center_check.isChecked(),
+            center=True,
         )
 
     def _on_analyze(self) -> None:
@@ -953,19 +878,11 @@ class MainTab(QWidget):
             QMessageBox.warning(self, "No Files", "Add at least one LAS/LAZ file.")
             return
 
-        lat = self.lat_spin.value()
-        lon = self.lon_spin.value()
-        query_type = self.query_type_combo.currentData()
-
-        if not self.guess_center_check.isChecked():
-            self.settings.setValue("last_lat", lat)
-            self.settings.setValue("last_lon", lon)
-
         options = self._get_options()
 
         self.analyze_btn.setEnabled(False)
         self.analyze_btn.setText("Loading...")
-        self._log(f"Running {query_type.value} query...\n")
+        self._log("Loading data...\n")
 
         # Disconnect any stale worker signals
         if self._worker is not None:
@@ -974,16 +891,10 @@ class MainTab(QWidget):
             except (TypeError, RuntimeError):
                 pass
 
-        if query_type == QueryType.SEARCH:
-            self._worker = _LoadWorker(lat, lon, paths, options)
-            self._worker.finished.connect(self._on_data_loaded)
-            self._worker.error.connect(self._on_query_error)
-            self._worker.start()
-        else:
-            self._worker = _QueryWorker(lat, lon, query_type, paths, options)
-            self._worker.finished.connect(self._on_query_finished)
-            self._worker.error.connect(self._on_query_error)
-            self._worker.start()
+        self._worker = _LoadWorker(0.0, 0.0, paths, options)
+        self._worker.finished.connect(self._on_data_loaded)
+        self._worker.error.connect(self._on_query_error)
+        self._worker.start()
 
     def _on_data_loaded(self, cloud: object, crs_info: object) -> None:
         """Search mode: data loaded, render into embedded viewer."""
@@ -1030,11 +941,6 @@ class MainTab(QWidget):
         paths = self._get_las_paths()
         if paths and self._tools_tab is not None:
             self._tools_tab._default_save_dir = str(Path(paths[0]).parent)
-
-    def _on_query_finished(self, result: object) -> None:
-        self.analyze_btn.setEnabled(True)
-        self.analyze_btn.setText("Load")
-        self._display_result(result)
 
     def _on_query_error(self, msg: str) -> None:
         self.analyze_btn.setEnabled(True)
