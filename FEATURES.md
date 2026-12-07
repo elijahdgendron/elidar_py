@@ -62,8 +62,8 @@ ELiDAR_py is a desktop application for manually analyzing LiDAR point cloud data
 
 ### Accepting a Selection
 - **[Done (D)]**: Accept the current point, reset to full view with a persistent label
-- Multiple results can be accepted in a single session -- each Done adds a labeled marker to the full view
-- **[Cancel (Esc)]**: Discard and return to the placeholder
+- Multiple results can be accepted in a single session -- each Done adds a labeled marker to the full view and a row to the Results tab
+- **[Cancel (Esc)]**: Reset to the original unzoomed view, clearing overlays and zoom state
 
 ---
 
@@ -165,9 +165,11 @@ Default visibility:
 - Unclassified, noise, and other classes are hidden
 - If no ground/ice exists, all classes are shown
 
-Available colormaps: Jet, Turbo, Winter, Ice, Greyscale, BR (blue-red)
+Available colormaps: Jet, Turbo, Winter, Ice, Greyscale, BR (blue-red), Forest
 
 The **Ice** colormap (gray-to-ice-blue-to-white) is designed for snow/ice data and is visually distinct from Turbo's warm rainbow used for ground.
+
+The **Forest** colormap (dark green gradient) is designed for unclassified vegetation data.
 
 ### Colors Tab
 Configurable overlay colors:
@@ -181,13 +183,27 @@ Configurable overlay colors:
 
 ---
 
+## Elevation Slice
+
+Filter the point cloud by elevation to isolate terrain features:
+
+1. Click **[Slice]** to toggle slicing on.
+2. Set the direction: **Above** (show points above the cutoff) or **Below** (show points below).
+3. Enter the cutoff elevation in the text field (in display units).
+4. Click **[Slice]** again to toggle off and restore all points.
+5. Click **[Keep]** to permanently remove the hidden points and resample. This is undoable.
+
+The colorbar updates to reflect the min/max of the visible (sliced) data.
+
+---
+
 ## Sliders
 
 ### Z Exaggeration (right of viewer)
 Multiplies the vertical axis (1x-10x) to make subtle terrain features visible. Updates in real-time. Resets to 1x when Done is clicked.
 
 ### Color Focus (right of viewer)
-Allocates more of the color range to high elevations (1x-5x). At 1x the mapping is linear. At 3x, subtle differences near summits become clearly visible while lower elevations compress into fewer colors.
+Reallocates the color gradient using a power curve (0.1x-5.0x). Values above 1x give more color differentiation at high elevations; values below 1x give more differentiation at low elevations. At 1x the mapping is linear. The view re-renders when the slider is released, not while dragging.
 
 ---
 
@@ -215,20 +231,40 @@ After selecting a point (manually, via Auto Peak, or via saddle analysis):
 | CRS | Coordinate reference system name from the source file |
 | Type | How the point was selected (Manual, Peak, Saddle) |
 
-**[Save to Notes]** appends the current result as a single formatted line to the Scratch Notes on the Notes tab.
+Pressing **[Done]** automatically adds the result to the Results tab table.
 
 ---
 
-## Notes Tab
+## Results Tab
 
-### Prominence Calculator
-Enter peak and saddle elevations to compute prominence:
-- Labels and results use the current **Display In** unit (feet, US survey feet, or meters)
-- **Last Result -> Peak / Saddle**: Copy the most recent query result in the current display unit
-- **Calculate**: Computes peak - saddle elevation
+### Peak Metadata
+Fields at the top of the tab for the peak being analyzed:
+- **Peak Name**: Defaults to the rounded elevation if left blank.
+- **LoJ ID**: List of John identifier. Defaults to `<LoJ_ID>` in the export if blank.
+- **Source**: Data source identifier. Defaults to `<Source>` in the export if blank.
 
-### Scratch Notes
-Text editor for taking notes during analysis. Results can be appended here via the **[Save to Notes]** button in the result fields. Save to a .txt file -- the save dialog defaults to the directory containing the loaded LAZ files.
+### Results Table
+Each accepted result appears as a row with columns: star (designation), Type, Elevation, Lat, Lon, Class, Note.
+
+- The **star** column contains radio buttons to designate one row as the canonical Peak and one as the Saddle.
+- Only one Peak and one Saddle can be designated at a time.
+- Results typed "Peak" or "Saddle" during selection are auto-designated if no designation exists yet.
+
+### Row Edit
+Select a row to edit its Type (Peak/Saddle/Manual) and Note in the editing section below the table. **Delete** removes the selected row. **Clear All** removes all rows (with confirmation).
+
+### Auto-Prominence
+When both a Peak and Saddle are designated, prominence is calculated and displayed automatically.
+
+### Export String
+A pipe-delimited string is generated automatically when both designations exist:
+```
+PeakName|LoJ_ID|summit_lat|summit_lon|summit_elev|saddle_lat|saddle_lon|saddle_elev|Source|Notes
+```
+Click **Copy** to copy it to the clipboard.
+
+### Notes
+Free-form text area at the bottom. Content is included in the export string's Notes field. Can be saved to a text file.
 
 ---
 

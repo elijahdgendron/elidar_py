@@ -36,7 +36,8 @@ You only need the LAZ/LAS file. CRS is read directly from the file.
 
 ## Documentation
 
-See [FEATURES.md](FEATURES.md) for a full guide to the GUI, tools, display options, and saddle analysis workflow.
+- [Tutorial](docs/tutorial.md) -- step-by-step guide to finding prominence
+- [Features](FEATURES.md) -- full reference for the GUI, tools, display options, and saddle analysis
 
 ## Dependencies
 
