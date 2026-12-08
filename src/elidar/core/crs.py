@@ -27,7 +27,15 @@ logger = logging.getLogger(__name__)
 # GeoTIFF key IDs used in LAS GeoKeyDirectoryTag VLRs
 _PROJECTED_CS_TYPE_GEO_KEY = 3072
 _GEOGRAPHIC_TYPE_GEO_KEY = 2048
-_VERTICAL_CS_TYPE_GEO_KEY = 4096
+_PROJ_LINEAR_UNITS_GEO_KEY = 3076
+_VERTICAL_UNITS_GEO_KEY = 4099
+
+# EPSG unit codes -> unit names
+_EPSG_UNIT_CODES: dict[int, str] = {
+    9001: "metre",
+    9002: "foot",
+    9003: "US survey foot",
+}
 
 # LASF_Projection VLR identifiers
 _GEO_KEY_DIRECTORY_TAG_RECORD_ID = 34735
@@ -172,15 +180,21 @@ def _try_geokey_vlr(vlrs: list) -> pyproj.CRS | None:
 def _crs_from_geokeys(keys: dict[int, int]) -> pyproj.CRS | None:
     """Look up a CRS from parsed GeoKey entries.
 
+    Respects ProjLinearUnitsGeoKey (3076): when the EPSG code defines one
+    linear unit but the GeoKey overrides it (common in LAStools output),
+    the CRS is rebuilt with the correct unit so reprojection works.
+
     :param keys: Mapping of GeoKey IDs to values.
     :return: pyproj CRS if a valid EPSG code is found, None otherwise.
     """
     epsg = keys.get(_PROJECTED_CS_TYPE_GEO_KEY)
     if epsg and epsg != 0 and epsg != 32767:
         try:
-            return pyproj.CRS.from_epsg(epsg)
+            crs = pyproj.CRS.from_epsg(epsg)
         except pyproj.exceptions.CRSError:
             logger.debug("Invalid projected EPSG code: %d", epsg)
+        else:
+            return _apply_geokey_unit_override(crs, keys)
 
     epsg = keys.get(_GEOGRAPHIC_TYPE_GEO_KEY)
     if epsg and epsg != 0 and epsg != 32767:
@@ -190,6 +204,35 @@ def _crs_from_geokeys(keys: dict[int, int]) -> pyproj.CRS | None:
             logger.debug("Invalid geographic EPSG code: %d", epsg)
 
     return None
+
+
+def _apply_geokey_unit_override(
+    crs: pyproj.CRS, keys: dict[int, int],
+) -> pyproj.CRS:
+    """Rebuild a projected CRS if GeoKeys specify a different linear unit.
+
+    :param crs: CRS from the EPSG code.
+    :param keys: GeoKey dictionary.
+    :return: Original CRS, or a rebuilt one with the correct unit.
+    """
+    unit_code = keys.get(_PROJ_LINEAR_UNITS_GEO_KEY)
+    if unit_code is None:
+        return crs
+
+    geokey_unit = _EPSG_UNIT_CODES.get(unit_code)
+    if geokey_unit is None:
+        logger.debug("Unknown linear unit code %d in GeoKeys", unit_code)
+        return crs
+
+    crs_unit = _extract_unit_name(crs)
+    if geokey_unit.lower() == crs_unit.lower():
+        return crs
+
+    logger.info(
+        "GeoKey linear unit (%s) overrides EPSG unit (%s), rebuilding CRS",
+        geokey_unit, crs_unit,
+    )
+    return _rebuild_crs_with_unit(crs, geokey_unit)
 
 
 def _try_crs_from_dem(dem_path: str | Path) -> CrsInfo | None:
@@ -241,8 +284,18 @@ def _extract_unit_name(crs: pyproj.CRS) -> str:
     return "unknown"
 
 
+_UNIT_TO_PROJ4 = {
+    "US survey foot": "us-ft",
+    "foot": "ft",
+    "metre": "m",
+}
+
+
 def _apply_unit_override(crs_info: CrsInfo, force_unit: str) -> CrsInfo:
     """Override the detected unit in a CrsInfo.
+
+    Rebuilds the CRS via proj4 so that both X/Y reprojection and Z
+    conversion use the correct unit.
 
     :param crs_info: Original CRS info.
     :param force_unit: "ft", "ftUS", or "m".
@@ -258,12 +311,44 @@ def _apply_unit_override(crs_info: CrsInfo, force_unit: str) -> CrsInfo:
         logger.warning("Unknown force_unit '%s', ignoring", force_unit)
         return crs_info
 
+    crs = crs_info.crs
+    if crs is not None and not crs_info.is_geographic:
+        crs = _rebuild_crs_with_unit(crs, unit_name)
+
     return CrsInfo(
-        crs=crs_info.crs,
+        crs=crs,
         unit_name=unit_name,
         is_geographic=crs_info.is_geographic,
         source="override",
     )
+
+
+def _rebuild_crs_with_unit(crs: pyproj.CRS, unit_name: str) -> pyproj.CRS:
+    """Rebuild a projected CRS with a different linear unit.
+
+    :param crs: Original projected CRS.
+    :param unit_name: Target unit name (key in ``_UNIT_TO_PROJ4``).
+    :return: New CRS with the target unit.
+    """
+    target = _UNIT_TO_PROJ4.get(unit_name)
+    if target is None:
+        return crs
+
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        p4 = crs.to_proj4()
+
+    import re
+    p4_new = re.sub(r"\+units=\S+", f"+units={target}", p4)
+    if f"+units={target}" not in p4_new:
+        p4_new += f" +units={target}"
+
+    try:
+        return pyproj.CRS(p4_new)
+    except Exception:
+        logger.warning("Could not rebuild CRS with unit %s, using original", unit_name)
+        return crs
 
 
 def make_transformer(crs_info: CrsInfo) -> pyproj.Transformer | None:
