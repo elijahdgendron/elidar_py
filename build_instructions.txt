@@ -3,4 +3,4 @@ On windows, do the following steps to build the exe:
 python -m venv env
 env\Scripts\activate
 pip install -e .[gui|build]
->pyinstaller --onefile src/elidar/__main__.py --name elidar
+>pyinstaller --onefile --runtime-hook runtime_hook.py --add-data "src/elidar/gui/resources;elidar/gui/resources" src/elidar/__main__.py -n elidar
