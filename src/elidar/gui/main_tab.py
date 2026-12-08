@@ -652,6 +652,11 @@ class MainTab(QWidget):
         self.max_points_spin.valueChanged.connect(self._on_max_points_changed)
         form.addRow("Max Points:", self.max_points_spin)
 
+        self.markers_check = QCheckBox("Show Markers")
+        self.markers_check.setChecked(True)
+        self.markers_check.toggled.connect(self._on_markers_toggled)
+        form.addRow(self.markers_check)
+
         self.bg_combo = QComboBox()
         self.bg_combo.addItem("Black", "black")
         self.bg_combo.addItem("Gray", "gray")
@@ -813,6 +818,10 @@ class MainTab(QWidget):
             self.plotter.camera.azimuth = -60
         self.plotter.enable_terrain_style(mouse_wheel_zooms=True)
         self.plotter.render()
+
+    def _on_markers_toggled(self, visible: bool) -> None:
+        if self.embedded_search.is_active:
+            QTimer.singleShot(0, lambda: self.embedded_search.set_markers_visible(visible))
 
     def _on_bg_changed(self) -> None:
         color = self.bg_combo.currentData()

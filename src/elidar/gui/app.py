@@ -140,6 +140,20 @@ QHeaderView::section {
 QCheckBox, QRadioButton {
     color: #e0e0e0;
 }
+QRadioButton::indicator:checked {
+    background-color: #5a9fd4;
+    border: 2px solid #7fbfee;
+    border-radius: 7px;
+    width: 10px;
+    height: 10px;
+}
+QRadioButton::indicator:unchecked {
+    background-color: #1e1e1e;
+    border: 2px solid #666;
+    border-radius: 7px;
+    width: 10px;
+    height: 10px;
+}
 QLabel {
     color: #e0e0e0;
 }

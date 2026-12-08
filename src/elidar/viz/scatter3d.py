@@ -20,6 +20,7 @@ DISPLAY_THRESHOLD = 50_000
 
 def _always_on_top(actor: object) -> None:
     """Push actor toward the camera so it renders on top of coincident geometry."""
+    actor.SetPickable(False)
     mapper = actor.GetMapper()
     if mapper is not None:
         mapper.SetResolveCoincidentTopologyToPolygonOffset()
@@ -156,6 +157,7 @@ class EmbeddedSearch:
         self._class_actors: dict[int, object] = {}
         self._visible_classes: set[int] | None = None
         self._marker_actors: list[object] = []
+        self._markers_visible: bool = True
         self._path_latlons: list[tuple[float, float]] | None = None
         self._peak_a_latlon: tuple[float, float] | None = None
         self._peak_b_latlon: tuple[float, float] | None = None
@@ -696,7 +698,7 @@ class EmbeddedSearch:
             return
         bump = _z_bump(self._base_plot_z)
         arrow_h = bump * 4
-        for latlon in (self._peak_a_latlon, self._peak_b_latlon):
+        for idx, latlon in enumerate((self._peak_a_latlon, self._peak_b_latlon)):
             mx, my, mz = self._latlon_to_display(*latlon)
             cone = pv.Cone(
                 center=(mx, my, mz + arrow_h * 0.5),
@@ -708,9 +710,12 @@ class EmbeddedSearch:
             a = self.plotter.add_mesh(
                 cone,
                 color=self.peak_color,
+                opacity=0.6,
                 show_scalar_bar=False,
+                name=f"peak_marker_{idx}",
             )
             _always_on_top(a)
+            a.SetVisibility(self._markers_visible)
         self.plotter.render()
 
     def _show_path_ll(self) -> None:
@@ -731,6 +736,7 @@ class EmbeddedSearch:
             name="saddle_path",
         )
         _always_on_top(actor)
+        actor.SetVisibility(self._markers_visible)
         self.plotter.render()
 
     def _show_dist_line_ll(self) -> None:
@@ -752,6 +758,7 @@ class EmbeddedSearch:
                 name=f"dist_line_{i}",
             )
             _always_on_top(actor)
+            actor.SetVisibility(self._markers_visible)
 
             dlat_m = (lat_b - lat_a) * _M_PER_DEG_LAT
             m_per_deg_lon = _M_PER_DEG_LAT * np.cos(np.radians((lat_a + lat_b) / 2))
@@ -880,9 +887,11 @@ class EmbeddedSearch:
         a2 = self.plotter.add_mesh(
             cone,
             color=self.marker_color,
+            opacity=0.6,
             show_scalar_bar=False,
         )
         _always_on_top(a2)
+        a2.SetVisibility(self._markers_visible)
         self._marker_actors.append(a2)
         self.plotter.render()
 
@@ -978,12 +987,15 @@ class EmbeddedSearch:
                 radius=arrow_h * 0.3,
                 resolution=20,
             )
-            self.plotter.add_mesh(
+            a = self.plotter.add_mesh(
                 cone,
                 color=self.marker_color,
+                opacity=0.6,
                 show_scalar_bar=False,
                 name=f"accepted_marker_{i}",
             )
+            _always_on_top(a)
+            a.SetVisibility(self._markers_visible)
 
             if self._display_unit != "m":
                 elev_str = f"{result.z * self._unit_scale:.1f} {self._display_unit}"
@@ -1096,6 +1108,12 @@ class EmbeddedSearch:
             pts[:, 2] = new_z[offset:offset + n]
             pd.points = pts
             offset += n
+
+        self._show_selection_marker()
+        self._show_peak_markers_ll()
+        self._show_path_ll()
+        self._show_dist_line_ll()
+        self._show_accepted_labels()
         self.plotter.reset_camera()
         self.plotter.render()
 
@@ -1178,6 +1196,33 @@ class EmbeddedSearch:
         self._point_size = size
         for actor in self._class_actors.values():
             actor.GetProperty().SetPointSize(size)
+        self.plotter.render()
+
+    def set_markers_visible(self, visible: bool) -> None:
+        """Toggle visibility of all overlay markers.
+
+        :param visible: Whether markers should be shown.
+        """
+        self._markers_visible = visible
+        for a in self._marker_actors:
+            a.SetVisibility(visible)
+        named_prefixes = (
+            "saddle_path",
+            "peak_marker_0", "peak_marker_1",
+        )
+        for name in named_prefixes:
+            if name in self.plotter.actors:
+                self.plotter.actors[name].SetVisibility(visible)
+        for i in range(len(self._dist_lines)):
+            for prefix in ("dist_line_", "dist_label_"):
+                key = f"{prefix}{i}"
+                if key in self.plotter.actors:
+                    self.plotter.actors[key].SetVisibility(visible)
+        for i in range(len(self._accepted_results)):
+            for prefix in ("accepted_marker_", "accepted_label_"):
+                key = f"{prefix}{i}"
+                if key in self.plotter.actors:
+                    self.plotter.actors[key].SetVisibility(visible)
         self.plotter.render()
 
     def set_background(self, color: str) -> None:
