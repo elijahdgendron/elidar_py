@@ -245,10 +245,12 @@ def _apply_unit_override(crs_info: CrsInfo, force_unit: str) -> CrsInfo:
     """Override the detected unit in a CrsInfo.
 
     :param crs_info: Original CRS info.
-    :param force_unit: "ft" or "m".
+    :param force_unit: "ft", "ftUS", or "m".
     :return: New CrsInfo with overridden unit.
     """
-    if force_unit.lower() in ("ft", "foot", "feet"):
+    if force_unit.lower() in ("ftus", "us survey foot"):
+        unit_name = "US survey foot"
+    elif force_unit.lower() in ("ft", "foot", "feet"):
         unit_name = "foot"
     elif force_unit.lower() in ("m", "metre", "meter"):
         unit_name = "metre"

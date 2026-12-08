@@ -243,18 +243,11 @@ class MainTab(QWidget):
         self._mode_overlay.move(8, 4)
         self._mode_overlay.hide()
 
-        self._status_overlay = QLabel(self.plotter)
-        self._status_overlay.setStyleSheet(
-            "color: yellow; font-size: 13px; font-weight: bold; background: transparent;"
-        )
-        self._status_overlay.hide()
-
         self.embedded_search = EmbeddedSearch(
             self.plotter,
             on_status=self._on_search_status,
             on_result=self._on_search_result,
             on_render=self._update_mode_label,
-            on_pick_status=self._on_pick_status,
         )
 
         # Search control buttons
@@ -593,6 +586,21 @@ class MainTab(QWidget):
         self.clean_check.setChecked(True)
         layout.addWidget(self.clean_check)
 
+        unit_row = QHBoxLayout()
+        unit_row.addWidget(QLabel("Force Unit:"))
+        self.unit_combo = QComboBox()
+        self.unit_combo.setToolTip(
+            "Override the file's CRS unit.\n"
+            "Use when the file's metadata is wrong.\n"
+            "select the unit the raw elevation values are actually in."
+        )
+        self.unit_combo.addItem("Auto", None)
+        self.unit_combo.addItem("Feet", "ft")
+        self.unit_combo.addItem("Feet (US Survey)", "ftUS")
+        self.unit_combo.addItem("Meters", "m")
+        unit_row.addWidget(self.unit_combo)
+        layout.addLayout(unit_row)
+
         return group
 
     def _build_options_group(self) -> QGroupBox:
@@ -650,12 +658,6 @@ class MainTab(QWidget):
         self.bg_combo.addItem("White", "white")
         self.bg_combo.currentIndexChanged.connect(self._on_bg_changed)
         form.addRow("Background:", self.bg_combo)
-
-        self.unit_combo = QComboBox()
-        self.unit_combo.addItem("Auto", None)
-        self.unit_combo.addItem("Feet", "ft")
-        self.unit_combo.addItem("Meters", "m")
-        form.addRow("Force Unit:", self.unit_combo)
 
         self.options_tabs.addTab(basic, "Basic")
 
@@ -790,7 +792,7 @@ class MainTab(QWidget):
 
     def _on_clear_overlays(self) -> None:
         self.embedded_search.clear_overlays()
-        self._status_overlay.hide()
+
         self._clear_result_fields()
         self._update_undo_redo_btns()
 
@@ -1104,14 +1106,14 @@ class MainTab(QWidget):
     def _on_done(self) -> None:
         result = self.embedded_search.done()
         if result is not None:
-            self._status_overlay.hide()
+    
             self._update_mode_label()
             self.exag_slider.setValue(10)  # Reset to 1.0x
             self._update_undo_redo_btns()
 
     def _on_cancel(self) -> None:
         self.embedded_search.reset_view()
-        self._status_overlay.hide()
+
         self._update_mode_label()
         self._update_undo_redo_btns()
         self.exag_slider.setValue(10)
@@ -1137,7 +1139,7 @@ class MainTab(QWidget):
         self.embedded_search.cancel()
         self._set_search_controls(False)
         self.find_saddle_btn.setEnabled(False)
-        self._status_overlay.hide()
+
         self._mode_overlay.hide()
         self._update_mode_label()
         self._clear_result_fields()
@@ -1240,14 +1242,6 @@ class MainTab(QWidget):
         elif msg.startswith("Selected:"):
             self._last_select_type = "Manual"
         self._log(msg + "\n")
-
-    def _on_pick_status(self, text: str) -> None:
-        """Update the yellow pick-info overlay on the viewport."""
-        self._status_overlay.setText(text)
-        self._status_overlay.adjustSize()
-        self._status_overlay.move(8, self.plotter.height() - self._status_overlay.height() - 4)
-        self._status_overlay.show()
-        self._status_overlay.raise_()
 
     def _on_search_result(self, pick: PickResult) -> None:
         result = QueryResult(

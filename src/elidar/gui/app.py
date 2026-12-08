@@ -192,10 +192,10 @@ class ELiDARApp(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("ELiDAR - Point Cloud Peak/Saddle Analysis and Visualization for Peakbaggers")
-        self.setMinimumSize(950, 700)
+        self.setMinimumSize(950, 750)
 
         self.settings = QSettings("ELiDAR", "ELiDAR")
-        self.resize(950, 700)
+        self.resize(950, 750)
 
         central = QWidget()
         self.setCentralWidget(central)

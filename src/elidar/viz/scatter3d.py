@@ -71,12 +71,6 @@ def _subsample(cloud: PointCloudData, n: int) -> PointCloudData:
     return cloud.subset(mask)
 
 
-def _format_pick_status(lat: float, lon: float, elev_str: str, cls_name: str = "") -> str:
-    """Format the pick status string."""
-    cls_part = f"[{cls_name}]  " if cls_name else ""
-    return f"{cls_part}{lat:.6f}, {lon:.6f}  {elev_str}"
-
-
 def _find_picked_index(
     cloud: PointCloudData,
     picked_display: np.ndarray,
@@ -116,7 +110,6 @@ class EmbeddedSearch:
     :param plotter: A pyvista plotter (``pyvistaqt.QtInteractor`` or ``pv.Plotter``).
     :param on_status: Callback invoked with a status string on each pick / zoom.
     :param on_result: Callback invoked with the final ``PickResult`` on done.
-    :param on_pick_status: Callback invoked with formatted pick text for viewport overlay.
     """
 
     def __init__(
@@ -125,11 +118,9 @@ class EmbeddedSearch:
         on_status: callable | None = None,
         on_result: callable | None = None,
         on_render: callable | None = None,
-        on_pick_status: callable | None = None,
     ) -> None:
         self.plotter = plotter
         self.on_status = on_status
-        self.on_pick_status = on_pick_status
         self.on_result = on_result
         self.on_render = on_render
 
@@ -446,7 +437,6 @@ class EmbeddedSearch:
             elev_display = f"{z_m * self._unit_scale:.2f} {self._display_unit}"
         else:
             elev_display = f"{z_m:.2f} m"
-        self._emit_pick_status(self._selected_lat, self._selected_lon, elev_display, cls_name)
         self._emit_status(
             f"Peak found: {cls_name}  {self._selected_lat:.6f}, "
             f"{self._selected_lon:.6f}  Elev: {elev_display}"
@@ -665,7 +655,6 @@ class EmbeddedSearch:
         ])
 
         self._show_selection_marker()
-        self._show_selection_status()
 
         # Store lat/lon for path and peaks (index-independent)
         self._peak_a_latlon = (float(cloud.lat[vis_indices[a_local]]), float(cloud.lon[vis_indices[a_local]]))
@@ -857,32 +846,12 @@ class EmbeddedSearch:
         ])
 
         self._show_selection_marker()
-        self._show_selection_status()
 
         # Re-draw overlays from stored lat/lon
         self._show_path_ll()
         self._show_peak_markers_ll()
         self._show_dist_line_ll()
         self._show_accepted_labels()
-
-    def _show_selection_status(self) -> None:
-        """Update the yellow status text for the current selection."""
-        if self._selected_lat is None or self._display_cloud is None:
-            return
-
-        from elidar.core.types import ASPRS_CLASSIFICATION_NAMES
-        cloud = self._display_cloud
-        cls_name = ""
-        if cloud.classification is not None and self._pick_idx is not None:
-            cls_code = int(cloud.classification[self._pick_idx])
-            cls_name = ASPRS_CLASSIFICATION_NAMES.get(cls_code, f"Class {cls_code}")
-
-        z_m = self._selected_z
-        if self._display_unit != "m":
-            elev_display = f"{z_m * self._unit_scale:.2f} {self._display_unit}"
-        else:
-            elev_display = f"{z_m:.2f} m"
-        self._emit_pick_status(self._selected_lat, self._selected_lon, elev_display, cls_name)
 
     def _show_selection_marker(self) -> None:
         """Show a marker at the current _selected_lat/lon/z."""
@@ -1588,15 +1557,8 @@ class EmbeddedSearch:
             elev_display = f"{z_m * self._unit_scale:.2f} {self._display_unit}"
         else:
             elev_display = f"{z_m:.2f} m"
-        self._emit_pick_status(real_lat, real_lon, elev_display, cls_name)
-
         status = f"Selected: {cls_name}  {real_lat:.6f}, {real_lon:.6f}  Elev: {elev_display}"
         self._emit_status(status)
-
-    def _emit_pick_status(self, lat: float, lon: float, elev_str: str, cls_name: str = "") -> None:
-        text = _format_pick_status(lat, lon, elev_str, cls_name)
-        if self.on_pick_status:
-            self.on_pick_status(text)
 
     def _emit_status(self, msg: str) -> None:
         if self.on_status:
