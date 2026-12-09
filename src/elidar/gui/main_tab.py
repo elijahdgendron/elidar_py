@@ -652,17 +652,17 @@ class MainTab(QWidget):
         self.max_points_spin.valueChanged.connect(self._on_max_points_changed)
         form.addRow("Max Points:", self.max_points_spin)
 
-        self.markers_check = QCheckBox("Show Markers")
-        self.markers_check.setChecked(True)
-        self.markers_check.toggled.connect(self._on_markers_toggled)
-        form.addRow(self.markers_check)
-
         self.bg_combo = QComboBox()
         self.bg_combo.addItem("Black", "black")
         self.bg_combo.addItem("Gray", "gray")
         self.bg_combo.addItem("White", "white")
         self.bg_combo.currentIndexChanged.connect(self._on_bg_changed)
         form.addRow("Background:", self.bg_combo)
+
+        self.markers_check = QCheckBox("Show Markers")
+        self.markers_check.setChecked(True)
+        self.markers_check.toggled.connect(self._on_markers_toggled)
+        form.addRow(self.markers_check)
 
         self.options_tabs.addTab(basic, "Basic")
 
