@@ -1056,6 +1056,7 @@ class EmbeddedSearch:
             except (KeyError, ValueError):
                 pass
         self._marker_actors = []
+        self._zoom_radius_m = self._initial_zoom_radius_m
         self._z_exaggeration = 1.0
         self._color_stretch = 1.0
         self._slice_elevation = None
@@ -1086,6 +1087,7 @@ class EmbeddedSearch:
         self._polydatas = []
         self._class_actors = {}
         self._base_plot_z = None
+        self._zoom_radius_m = self._initial_zoom_radius_m
         self._slice_elevation = None
         self._slice_show_above = True
         self.plotter.clear()
