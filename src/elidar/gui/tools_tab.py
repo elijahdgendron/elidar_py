@@ -10,6 +10,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
@@ -95,12 +96,17 @@ class ToolsTab(QWidget):
         )
         header = self.results_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        header.resizeSection(1, 65)
+        header.resizeSection(2, 95)
+        header.resizeSection(3, 85)
+        header.resizeSection(4, 95)
+        header.resizeSection(5, 70)
         self.results_table.verticalHeader().setDefaultSectionSize(28)
         self.results_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.results_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -135,6 +141,38 @@ class ToolsTab(QWidget):
         layout.addWidget(self._row_edit_group)
 
         self._row_notes: list[str] = []
+
+        # --- Add Custom Result ---
+        custom_group = QGroupBox("Add Custom Result")
+        custom_lay = QHBoxLayout(custom_group)
+        custom_lay.setContentsMargins(4, 2, 4, 2)
+
+        custom_lay.addWidget(QLabel("Lat:"))
+        self._custom_lat = QDoubleSpinBox()
+        self._custom_lat.setRange(-90.0, 90.0)
+        self._custom_lat.setDecimals(6)
+        self._custom_lat.setValue(0.0)
+        custom_lay.addWidget(self._custom_lat)
+
+        custom_lay.addWidget(QLabel("Lon:"))
+        self._custom_lon = QDoubleSpinBox()
+        self._custom_lon.setRange(-180.0, 180.0)
+        self._custom_lon.setDecimals(6)
+        self._custom_lon.setValue(0.0)
+        custom_lay.addWidget(self._custom_lon)
+
+        custom_lay.addWidget(QLabel("Elev:"))
+        self._custom_elev = QDoubleSpinBox()
+        self._custom_elev.setRange(-2000.0, 50000.0)
+        self._custom_elev.setDecimals(2)
+        self._custom_elev.setValue(0.0)
+        custom_lay.addWidget(self._custom_elev)
+
+        custom_add_btn = QPushButton("Add")
+        custom_add_btn.clicked.connect(self._on_add_custom)
+        custom_lay.addWidget(custom_add_btn)
+
+        layout.addWidget(custom_group)
 
         # --- Prominence ---
         prom_row = QHBoxLayout()
@@ -298,12 +336,30 @@ class ToolsTab(QWidget):
         """Check if there are unsaved notes."""
         return bool(self.notes_edit.toPlainText().strip())
 
+    def _on_add_custom(self) -> None:
+        """Add a manually entered custom result row."""
+        lat = self._custom_lat.value()
+        lon = self._custom_lon.value()
+        elev_display = self._custom_elev.value()
+        elev_m = elev_display / self._unit_scale if self._unit_scale else elev_display
+        self.add_result(
+            elevation_m=elev_m,
+            lat=lat,
+            lon=lon,
+            classification=None,
+            select_type="Custom",
+            unit_label=self._unit_label,
+            unit_scale=self._unit_scale,
+        )
+
     def _on_row_changed(self, current_row: int, _col: int, _prev_row: int, _prev_col: int) -> None:
         if 0 <= current_row < len(self._results):
             self._row_edit_group.setEnabled(True)
+            is_custom = self._results[current_row]["type"] == "Custom"
 
             self._row_type_combo.blockSignals(True)
             self._row_type_combo.setCurrentText(self._results[current_row]["type"])
+            self._row_type_combo.setEnabled(not is_custom)
             self._row_type_combo.blockSignals(False)
 
             self._row_note_edit.blockSignals(True)
@@ -314,6 +370,7 @@ class ToolsTab(QWidget):
 
             self._row_type_combo.blockSignals(True)
             self._row_type_combo.setCurrentIndex(0)
+            self._row_type_combo.setEnabled(True)
             self._row_type_combo.blockSignals(False)
 
             self._row_note_edit.blockSignals(True)
