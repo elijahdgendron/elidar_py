@@ -174,6 +174,7 @@ class MainTab(QWidget):
         self._saved_select_type: str = ""
         self._last_result_string: str = ""
         self._tools_tab = None
+        self._done_allowed: bool = False
 
         layout = QHBoxLayout(self)
 
@@ -831,6 +832,10 @@ class MainTab(QWidget):
     def _on_surface_toggled(self, visible: bool) -> None:
         if self.embedded_search.is_active:
             QTimer.singleShot(0, lambda: self.embedded_search.set_surface_visible(visible))
+        self.done_btn.setEnabled(not visible and self._done_allowed)
+        self.done_btn.setToolTip(
+            "Surface view must be turned off" if visible else ""
+        )
 
     def _on_bg_changed(self) -> None:
         color = self.bg_combo.currentData()
@@ -1001,7 +1006,12 @@ class MainTab(QWidget):
         self.find_peak_btn.setEnabled(enabled)
         self.zoom_btn.setEnabled(enabled)
         self.fine_zoom_btn.setEnabled(enabled)
-        self.done_btn.setEnabled(enabled)
+        self._done_allowed = enabled
+        surface_on = self.surface_check.isChecked()
+        self.done_btn.setEnabled(enabled and not surface_on)
+        self.done_btn.setToolTip(
+            "Surface view must be turned off" if surface_on else ""
+        )
         self.reselect_btn.setEnabled(enabled)
         self.cancel_btn.setEnabled(enabled)
         self.measure_btn.setEnabled(enabled)
@@ -1122,6 +1132,8 @@ class MainTab(QWidget):
         self._update_mode_label()
 
     def _on_done(self) -> None:
+        if self.surface_check.isChecked():
+            return
         result = self.embedded_search.done()
         if result is not None:
     

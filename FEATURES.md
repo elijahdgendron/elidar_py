@@ -153,6 +153,8 @@ Located below the **Load** button in the left panel.
 | Point Size | LiDAR point rendering size (1-20, default 10) |
 | Max Points | Maximum points per classification to display (1k-500k, default 50k) |
 | Background | Black (default), Gray, or White |
+| Show Markers | Toggle visibility of all overlay markers (selections, paths, labels) |
+| Show Surface | Toggle between point cloud and triangulated surface mesh (see Surface Mesh below) |
 | Force Unit | Override CRS unit detection (Auto/Feet/Meters) |
 
 ### Classifications Tab
@@ -217,6 +219,20 @@ The colorbars share the same elevation range for consistent comparison.
 
 ---
 
+## Surface Mesh
+
+Check **Show Surface** in Display Options > Basic to replace the point cloud with a continuous triangulated surface. This uses 2D Delaunay triangulation (via `scipy.spatial.Delaunay`) to connect the points into a mesh, draping the Z values over the resulting triangles.
+
+- Each classification gets its own mesh with its own colormap, matching the point cloud coloring.
+- The surface rebuilds when toggled on, when classifications are toggled, and on zoom/re-render.
+- Point selection still works -- clicking on the surface selects the nearest vertex (which is an original LiDAR point).
+- Z exaggeration updates the surface in real-time along with the points.
+- Unchecking the box returns to the normal point cloud view.
+
+This is useful when zoomed in, where gaps between points make it hard to see terrain shape. The mesh fills in between returns to show a continuous terrain surface.
+
+---
+
 ## Result Fields
 
 After selecting a point (manually, via Auto Peak, or via saddle analysis):
@@ -252,6 +268,9 @@ Each accepted result appears as a row with columns: star (designation), Type, El
 
 ### Row Edit
 Select a row to edit its Type (Peak/Saddle/Manual) and Note in the editing section below the table. **Delete** removes the selected row. **Clear All** removes all rows (with confirmation).
+
+### Add Custom Result
+Manually enter a lat/lon/elevation to add a result row with Type = "Custom". This is useful for island high points where the key col lies over open ocean with no LiDAR returns -- enter the coordinates of the saddle point manually with elevation 0. Custom rows cannot have their Type changed.
 
 ### Auto-Prominence
 When both a Peak and Saddle are designated, prominence is calculated and displayed automatically.

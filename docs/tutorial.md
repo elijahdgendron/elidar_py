@@ -178,6 +178,21 @@ Each overlay operation (Auto Peak, Auto Saddle, Manual Saddle, Measure, Done, Ke
 
 Click **Screenshot** to save the current 3D view as a PNG file.
 
+### Surface Mesh
+
+Check **Show Surface** in Display Options > Basic to replace the point cloud with a continuous triangulated surface. This connects the LiDAR returns into a mesh using Delaunay triangulation, filling in the gaps between points to show a continuous terrain.
+
+- Each classification gets its own mesh with its own colormap.
+- Point selection still works -- clicking the surface selects the nearest original LiDAR point.
+- The surface updates with Z exaggeration, classification toggles, and zoom.
+- Useful when zoomed in close, where individual point spacing makes terrain shape hard to read.
+
+### Custom Result
+
+The **Add Custom Result** section on the Results tab lets you manually enter a latitude, longitude, and elevation to add a result row. The row is assigned Type = "Custom" (which cannot be changed).
+
+This is designed for island high points where the key col lies over open ocean with no LiDAR returns. Enter the estimated saddle coordinates with elevation 0 to complete the prominence calculation.
+
 ---
 
 ## Display Options
@@ -192,6 +207,8 @@ Click **Screenshot** to save the current 3D view as a PNG file.
 | Point Size | LiDAR point rendering size (1--20) | 10 |
 | Max Points | Max points per classification to display (1k--500k) | 50k |
 | Background | Viewer background color | Black |
+| Show Markers | Toggle overlay markers (selections, paths, labels) | On |
+| Show Surface | Switch between point cloud and triangulated surface mesh | Off |
 | Force Unit | Override CRS-based unit detection | Auto |
 
 ### Classifications Tab
