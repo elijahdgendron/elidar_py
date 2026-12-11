@@ -158,6 +158,10 @@ class EmbeddedSearch:
         self._visible_classes: set[int] | None = None
         self._marker_actors: list[object] = []
         self._markers_visible: bool = True
+        self._surface_visible: bool = False
+        self._surface_actors: list[object] = []
+        self._surface_polydatas: list[pv.PolyData] = []
+        self._surface_class_actors: dict[int, object] = {}
         self._path_latlons: list[tuple[float, float]] | None = None
         self._peak_a_latlon: tuple[float, float] | None = None
         self._peak_b_latlon: tuple[float, float] | None = None
@@ -1087,6 +1091,9 @@ class EmbeddedSearch:
         self._polydatas = []
         self._class_actors = {}
         self._base_plot_z = None
+        self._surface_actors = []
+        self._surface_polydatas = []
+        self._surface_class_actors = {}
         self._zoom_radius_m = self._initial_zoom_radius_m
         self._slice_elevation = None
         self._slice_show_above = True
@@ -1110,6 +1117,11 @@ class EmbeddedSearch:
             pts[:, 2] = new_z[offset:offset + n]
             pd.points = pts
             offset += n
+
+        for spd in self._surface_polydatas:
+            pts = spd.points.copy()
+            pts[:, 2] = spd["elevation"] * factor
+            spd.points = pts
 
         self._show_selection_marker()
         self._show_peak_markers_ll()
@@ -1187,8 +1199,19 @@ class EmbeddedSearch:
             self._visible_classes.discard(cls)
         actor = self._class_actors.get(cls)
         if actor is not None:
-            actor.SetVisibility(visible)
-            self.plotter.render()
+            if not visible:
+                actor.SetVisibility(False)
+            elif self._surface_visible:
+                actor.SetVisibility(True)
+                actor.GetProperty().SetOpacity(0.0)
+            else:
+                actor.SetVisibility(True)
+                actor.GetProperty().SetOpacity(1.0)
+        if self._surface_visible:
+            for a in self._surface_actors:
+                self.plotter.remove_actor(a)
+            self._build_surface_mesh()
+        self.plotter.render()
 
     def set_point_size(self, size: int) -> None:
         """Update point size for all actors in place.
@@ -1225,6 +1248,36 @@ class EmbeddedSearch:
                 key = f"{prefix}{i}"
                 if key in self.plotter.actors:
                     self.plotter.actors[key].SetVisibility(visible)
+        self.plotter.render()
+
+    def set_surface_visible(self, visible: bool) -> None:
+        """Toggle between point cloud and triangulated surface mesh.
+
+        When the surface is shown, point cloud actors are made fully
+        transparent (opacity 0) rather than hidden so they remain
+        pickable for elevation selection.
+
+        :param visible: ``True`` shows the surface and hides points;
+            ``False`` shows points and hides the surface.
+        """
+        self._surface_visible = visible
+        if visible:
+            for a in self._surface_actors:
+                self.plotter.remove_actor(a)
+            self._build_surface_mesh()
+        else:
+            for a in self._surface_actors:
+                a.SetVisibility(False)
+        for cls, a in self._class_actors.items():
+            cls_visible = self._visible_classes is None or cls in self._visible_classes
+            if not cls_visible:
+                a.SetVisibility(False)
+            elif visible:
+                a.SetVisibility(True)
+                a.GetProperty().SetOpacity(0.0)
+            else:
+                a.SetVisibility(True)
+                a.GetProperty().SetOpacity(1.0)
         self.plotter.render()
 
     def set_background(self, color: str) -> None:
@@ -1274,6 +1327,71 @@ class EmbeddedSearch:
         finally:
             QApplication.restoreOverrideCursor()
 
+    def _build_surface_mesh(self) -> None:
+        """Build per-classification triangulated surface meshes.
+
+        Each visible classification gets its own Delaunay triangulation
+        and mesh actor with the matching colormap so the surface view
+        faithfully mirrors the point cloud coloring.
+        """
+        from scipy.spatial import Delaunay
+
+        self._surface_actors = []
+        self._surface_polydatas = []
+        self._surface_class_actors: dict[int, object] = {}
+
+        if self._base_plot_z is not None and len(self._base_plot_z) > 0:
+            global_clim = [float(self._base_plot_z.min()), float(self._base_plot_z.max())]
+        else:
+            global_clim = [0.0, 1.0]
+
+        for i, pd in enumerate(self._polydatas):
+            if pd.n_points < 3:
+                continue
+            cls = self._polydata_classes[i] if i < len(self._polydata_classes) else -1
+            if self._visible_classes is not None and cls not in self._visible_classes:
+                continue
+
+            pts = pd.points
+            try:
+                tri = Delaunay(pts[:, :2])
+            except Exception:
+                logger.debug("Delaunay failed for class %s, skipping", cls)
+                continue
+
+            simplices = tri.simplices
+            if len(simplices) == 0:
+                continue
+
+            n_tri = len(simplices)
+            faces = np.empty((n_tri, 4), dtype=np.int64)
+            faces[:, 0] = 3
+            faces[:, 1:] = simplices
+
+            mesh = pv.PolyData(pts.copy(), faces.ravel())
+            mesh["elevation"] = pd["elevation"].copy()
+            self._surface_polydatas.append(mesh)
+
+            if cls == -1 and self._options is not None:
+                cmap_enum = self._options.colorscale
+            else:
+                cmap_enum = self._class_cmaps.get(cls, DEFAULT_CMAP)
+            cmap = get_colormap(cmap_enum)
+            if self._color_stretch != 1.0:
+                cmap = stretch_colormap(cmap, self._color_stretch)
+
+            actor = self.plotter.add_mesh(
+                mesh,
+                scalars="elevation",
+                cmap=cmap,
+                clim=global_clim,
+                show_scalar_bar=False,
+                lighting=True,
+            )
+            actor.SetVisibility(self._surface_visible)
+            self._surface_actors.append(actor)
+            self._surface_class_actors[cls] = actor
+
     def _render_inner(self) -> None:
         wc = self._working_cloud
         s = self._unit_scale
@@ -1298,6 +1416,7 @@ class EmbeddedSearch:
         self.plotter.disable_picking()
         self.plotter.clear()
         self._polydatas = []
+        self._polydata_classes: list[int] = []
         self._class_actors = {}
 
         has_classes = (
@@ -1394,6 +1513,7 @@ class EmbeddedSearch:
                 pd = pv.PolyData(pts)
                 pd["elevation"] = elev
                 self._polydatas.append(pd)
+                self._polydata_classes.append(cls)
 
                 add_kwargs: dict = {
                     "scalars": "elevation",
@@ -1439,10 +1559,13 @@ class EmbeddedSearch:
                 actor = self.plotter.add_points(pd, **add_kwargs)
                 self._class_actors[cls] = actor
 
-                visible = (
+                cls_visible = (
                     self._visible_classes is None or cls in self._visible_classes
                 )
-                actor.SetVisibility(visible)
+                if cls_visible and self._surface_visible:
+                    actor.GetProperty().SetOpacity(0.0)
+                else:
+                    actor.SetVisibility(cls_visible)
         else:
             self._is_subsampled = wc.n_points > self._max_points
             if self._is_subsampled:
@@ -1474,6 +1597,7 @@ class EmbeddedSearch:
             pd = pv.PolyData(pts)
             pd["elevation"] = self._base_plot_z
             self._polydatas.append(pd)
+            self._polydata_classes.append(-1)
 
             actor = self.plotter.add_points(
                 pd,
@@ -1488,6 +1612,8 @@ class EmbeddedSearch:
                 },
             )
             self._class_actors[-1] = actor
+            if self._surface_visible:
+                actor.GetProperty().SetOpacity(0.0)
 
         # Cyan Z-axis on dark backgrounds for visibility
         z_ax_color = "cyan" if self._font_color == "white" else None
@@ -1510,6 +1636,8 @@ class EmbeddedSearch:
             show_message=False,
             tolerance=0.025,
         )
+        self._build_surface_mesh()
+
         # Terrain-style rotation AFTER point picking — enable_point_picking
         # can reset the interactor style, so this must come last.
         self.plotter.enable_terrain_style(mouse_wheel_zooms=True)

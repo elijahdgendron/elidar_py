@@ -664,6 +664,11 @@ class MainTab(QWidget):
         self.markers_check.toggled.connect(self._on_markers_toggled)
         form.addRow(self.markers_check)
 
+        self.surface_check = QCheckBox("Show Surface")
+        self.surface_check.setChecked(False)
+        self.surface_check.toggled.connect(self._on_surface_toggled)
+        form.addRow(self.surface_check)
+
         self.options_tabs.addTab(basic, "Basic")
 
         # --- Advanced tab (classification colors, populated after data loads) ---
@@ -822,6 +827,10 @@ class MainTab(QWidget):
     def _on_markers_toggled(self, visible: bool) -> None:
         if self.embedded_search.is_active:
             QTimer.singleShot(0, lambda: self.embedded_search.set_markers_visible(visible))
+
+    def _on_surface_toggled(self, visible: bool) -> None:
+        if self.embedded_search.is_active:
+            QTimer.singleShot(0, lambda: self.embedded_search.set_surface_visible(visible))
 
     def _on_bg_changed(self) -> None:
         color = self.bg_combo.currentData()
