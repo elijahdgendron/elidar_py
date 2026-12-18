@@ -250,6 +250,7 @@ class MainTab(QWidget):
             on_result=self._on_search_result,
             on_render=self._update_mode_label,
         )
+        self.embedded_search.set_controls("pyvista_terrain")
 
         # Search control buttons
         btn_bar = QHBoxLayout()
@@ -275,14 +276,15 @@ class MainTab(QWidget):
         self.reselect_btn.setEnabled(False)
         btn_bar.addWidget(self.reselect_btn)
 
-        self.cancel_btn = QPushButton("Cancel (Esc)")
-        self.cancel_btn.clicked.connect(self._on_cancel)
-        self.cancel_btn.setEnabled(False)
-        btn_bar.addWidget(self.cancel_btn)
-
         self.screenshot_btn = QPushButton("Screenshot")
         self.screenshot_btn.clicked.connect(self._on_screenshot)
         btn_bar.addWidget(self.screenshot_btn)
+
+        self.cancel_btn = QPushButton("Reset View (Esc)")
+        self.cancel_btn.setStyleSheet("color: #e06060;")
+        self.cancel_btn.clicked.connect(self._on_cancel)
+        self.cancel_btn.setEnabled(False)
+        btn_bar.addWidget(self.cancel_btn)
 
         # --- Result fields ---
         result_header = QLabel("Result")
@@ -660,6 +662,18 @@ class MainTab(QWidget):
         self.bg_combo.currentIndexChanged.connect(self._on_bg_changed)
         form.addRow("Background:", self.bg_combo)
 
+        self.controls_combo = QComboBox()
+        self.controls_combo.addItem("PyVista Terrain (default)", "pyvista_terrain")
+        self.controls_combo.addItem("PyVista Standard", "pyvista_standard")
+        self.controls_combo.addItem("GIS", "gis")
+        self.controls_combo.setToolTip(
+            "PyVista Terrain: left=rotate (Z-locked), middle=pan, right/wheel=zoom\n"
+            "PyVista Standard: left=rotate (free), middle=pan, right/wheel=zoom\n"
+            "GIS: left=pan, right=rotate (free), middle/wheel=zoom"
+        )
+        self.controls_combo.currentIndexChanged.connect(self._on_controls_changed)
+        form.addRow("Controls:", self.controls_combo)
+
         self.markers_check = QCheckBox("Show Markers")
         self.markers_check.setChecked(True)
         self.markers_check.toggled.connect(self._on_markers_toggled)
@@ -727,7 +741,7 @@ class MainTab(QWidget):
         self.dist_color_combo.currentIndexChanged.connect(self._on_overlay_color_changed)
         colors_form.addRow("Measure Line:", self.dist_color_combo)
 
-        self.options_tabs.addTab(colors_widget, "Colors")
+        self.options_tabs.addTab(colors_widget, "Markers")
 
         self.class_color_group = QWidget()
         self.class_color_group.setVisible(False)
@@ -843,6 +857,10 @@ class MainTab(QWidget):
             QTimer.singleShot(0, lambda: self.embedded_search.set_background(color))
         else:
             QTimer.singleShot(0, lambda: self.plotter.set_background(color))
+
+    def _on_controls_changed(self) -> None:
+        controls = self.controls_combo.currentData()
+        self.embedded_search.set_controls(controls)
 
     def _build_action_group(self) -> QWidget:
         widget = QWidget()

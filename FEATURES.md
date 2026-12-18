@@ -40,9 +40,14 @@ ELiDAR_py is a desktop application for manually analyzing LiDAR point cloud data
 ## 3D Viewer
 
 ### Navigation
-- **Left drag**: Orbit around the terrain (turntable style, Z-axis locked)
-- **Middle drag**: Pan
-- **Right drag / Mouse wheel**: Zoom
+
+Configurable via **Controls** in the Basic tab:
+
+| Action | PyVista Terrain (default) | PyVista Standard | GIS |
+|--------|--------------------------|------------------|-----|
+| Orbit  | Left drag (Z-locked)     | Left drag (free) | Right drag (free) |
+| Pan    | Middle drag              | Middle drag      | Left drag  |
+| Zoom   | Right drag / wheel       | Right drag / wheel | Middle drag / wheel |
 - **[3D] button**: Reset to default isometric view
 - **[Top] button**: Switch to top-down map view
 - **[Clear] button**: Remove all markers, paths, and selections

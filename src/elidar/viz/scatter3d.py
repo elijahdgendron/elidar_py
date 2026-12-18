@@ -15,6 +15,10 @@ from elidar.viz.colormaps import get_colormap, stretch_colormap
 
 logger = logging.getLogger(__name__)
 
+CONTROLS_PYVISTA_TERRAIN = "pyvista_terrain"
+CONTROLS_PYVISTA_STANDARD = "pyvista_standard"
+CONTROLS_GIS = "gis"
+
 DISPLAY_THRESHOLD = 50_000
 
 
@@ -176,6 +180,7 @@ class EmbeddedSearch:
         self.peak_color: str = "lime"
         self.path_color: str = "cyan"
         self.dist_color: str = "yellow"
+        self._controls: str = CONTROLS_PYVISTA_TERRAIN
         self._polydata: pv.PolyData | None = None
 
     @property
@@ -195,6 +200,26 @@ class EmbeddedSearch:
         if self._visible_classes is not None and wc.classification is not None:
             return int(np.isin(wc.classification, list(self._visible_classes)).sum())
         return wc.n_points
+
+    def set_controls(self, controls: str) -> None:
+        """Set the mouse control scheme and apply it immediately if a scene is loaded.
+
+        :param controls: ``"pyvista"`` or ``"gis"``.
+        """
+        self._controls = controls
+        if self._display_cloud is not None:
+            self._apply_controls()
+
+    def _apply_controls(self) -> None:
+        """Set the VTK interactor style based on the current controls setting."""
+        if self._controls == CONTROLS_GIS:
+            self.plotter.enable_custom_trackball_style(
+                left="pan", middle="dolly", right="rotate",
+            )
+        elif self._controls == CONTROLS_PYVISTA_STANDARD:
+            self.plotter.enable_trackball_style()
+        else:
+            self.plotter.enable_terrain_style(mouse_wheel_zooms=True)
 
     def load(
         self,
@@ -1638,9 +1663,9 @@ class EmbeddedSearch:
         )
         self._build_surface_mesh()
 
-        # Terrain-style rotation AFTER point picking — enable_point_picking
+        # Interactor style AFTER point picking — enable_point_picking
         # can reset the interactor style, so this must come last.
-        self.plotter.enable_terrain_style(mouse_wheel_zooms=True)
+        self._apply_controls()
 
         if self._preserve_camera:
             # Compare the user's current camera distance to what a re-fit
