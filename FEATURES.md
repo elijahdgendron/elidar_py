@@ -422,3 +422,38 @@ The build takes 10-30 minutes on the first run (Nuitka compiles Python to C, the
 - If the build fails with missing modules, check that all dependencies are installed: `pip install -e ".[gui]"`
 - If the .exe crashes on launch, try building with `--standalone` instead of `--onefile` (edit `build_exe.py`) -- this produces a folder instead of a single file but avoids temp-extraction issues
 - Open3D requires Python 3.10 or 3.11. If using a newer Python version, Open3D may not be installable
+
+---
+
+## Building a macOS App
+
+ELiDAR can be packaged as a standalone `ELiDAR.app` using [PyInstaller](https://pyinstaller.org/). The app runs on Macs of the same architecture as the build machine with no Python installation required.
+
+### Prerequisites
+
+- **macOS** -- the build must run on a Mac (no cross-compilation). Build on Apple Silicon for an arm64 app, on an Intel Mac for an x86_64 app.
+- **Python 3.10-3.12** -- 3.12 recommended; Open3D only publishes Intel Mac wheels up to 3.12
+
+### Steps
+
+```bash
+# 1. Create an environment and install build dependencies
+python3.12 -m venv env
+source env/bin/activate
+pip install -e ".[gui,build]"
+
+# 2. Run the build script
+./build_macos.sh
+```
+
+The build takes a few minutes.
+
+### Output
+
+- `dist/ELiDAR.app` -- the application bundle (about 900MB due to VTK, Open3D and Qt)
+- `dist/ELiDAR-macOS-<arch>.zip` -- the bundle zipped with `ditto` (about 250MB), ready to attach to a GitHub release. Use this zip rather than zipping the app yourself: plain `zip` can break the bundle's symlinks and code signature, and macOS then reports the app as damaged.
+
+### Notes
+
+- The app is ad-hoc signed but not notarized, so on first launch users have to allow it under **System Settings > Privacy & Security > Open Anyway** (see the README). Notarizing requires a paid Apple Developer account.
+- Launch `dist/ELiDAR.app/Contents/MacOS/ELiDAR` from Terminal to see startup output and errors.

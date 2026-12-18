@@ -20,7 +20,25 @@ source env/bin/activate       # Linux/Mac
 pip install -e ".[gui]"       # Full install with GUI
 ```
 
-### macOS
+### macOS app
+
+If the [latest release](https://github.com/elijahdgendron/elidar_py/releases)
+includes `ELiDAR-macOS-arm64.zip`, Apple Silicon Macs can run ELiDAR without
+installing Python:
+
+1. Download `ELiDAR-macOS-arm64.zip` and double-click it to unzip.
+2. Drag `ELiDAR.app` into your Applications folder.
+3. Open it. The first time, macOS says Apple could not verify the app, because
+   it isn't notarized. Click **Done**, open **System Settings > Privacy &
+   Security**, scroll down to the ELiDAR message, click **Open Anyway** and
+   confirm. You only have to do this once. (Or, in Terminal:
+   `xattr -dr com.apple.quarantine /Applications/ELiDAR.app`)
+4. The first launch takes a minute or two while libraries initialize.
+
+The release app is built for Apple Silicon. On an Intel Mac, install from
+source as below.
+
+### macOS (from source)
 
 ELiDAR runs natively on Apple Silicon and Intel Macs. Use Python 3.10-3.12
 (3.12 recommended): Open3D only publishes Intel Mac wheels up to 3.12.
@@ -38,7 +56,8 @@ The first launch takes a minute while matplotlib builds its font cache.
 On a trackpad, **Shift + drag** pans the 3D view (the default controls use
 middle-drag, which trackpads don't have) and two-finger scroll zooms.
 
-To build a standalone `ELiDAR.app`, see [build_instructions.txt](build_instructions.txt).
+To build a standalone `ELiDAR.app`, see
+[Building a macOS App](FEATURES.md#building-a-macos-app).
 
 
 ## Data Sources
