@@ -263,11 +263,7 @@ class ELiDARApp(QMainWindow):
         self.main_tab.update_project_banner()
 
     def _update_title(self) -> None:
-        base = "ELiDAR - Point Cloud Peak/Saddle Analysis and Visualization for Peakbaggers"
-        if self.project_manager.is_active:
-            self.setWindowTitle(f"{base}  —  {self.project_manager.name}")
-        else:
-            self.setWindowTitle(base)
+        self.setWindowTitle("ELiDAR - Point Cloud Peak/Saddle Analysis and Visualization for Peakbaggers")
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         self.settings.setValue("geometry", self.saveGeometry())

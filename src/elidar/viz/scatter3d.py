@@ -76,28 +76,56 @@ def _subsample(cloud: PointCloudData, n: int) -> PointCloudData:
     return cloud.subset(mask)
 
 
-def _find_picked_index(
-    cloud: PointCloudData,
-    picked_display: np.ndarray,
+def _world_to_screen(
+    renderer: object,
     display_x: np.ndarray,
     display_y: np.ndarray,
+    display_z: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Project world coordinates to screen pixel coordinates via the view matrix."""
+    cam = renderer.GetActiveCamera()
+    view_mat = cam.GetCompositeProjectionTransformMatrix(
+        renderer.GetTiledAspectRatio(), 0.0, 1.0,
+    )
+    m = np.array([
+        [view_mat.GetElement(r, c) for c in range(4)]
+        for r in range(4)
+    ])
+    n = len(display_x)
+    ones = np.ones(n)
+    pts = np.vstack([display_x, display_y, display_z, ones])
+    clip = m @ pts
+    w = clip[3]
+    w[w == 0] = 1e-12
+    ndc_x = clip[0] / w
+    ndc_y = clip[1] / w
+    vp = renderer.GetViewport()
+    size = renderer.GetRenderWindow().GetSize()
+    sx = (ndc_x + 1.0) * 0.5 * size[0] * (vp[2] - vp[0]) + size[0] * vp[0]
+    sy = (ndc_y + 1.0) * 0.5 * size[1] * (vp[3] - vp[1]) + size[1] * vp[1]
+    return sx, sy
+
+
+def _find_picked_index(
+    renderer: object,
+    click_screen: tuple[float, float],
+    display_x: np.ndarray,
+    display_y: np.ndarray,
+    display_z: np.ndarray,
     visible_mask: np.ndarray | None = None,
 ) -> int:
-    """Find the index of the picked point in the point cloud.
+    """Find the display-cloud index nearest to the click in screen space.
 
-    :param cloud: The point cloud being displayed.
-    :param picked_display: The 3D coordinates from the plotter (local_m_x, local_m_y, z).
-    :param display_x: The x display array (local meters, same length as cloud).
-    :param display_y: The y display array (local meters, same length as cloud).
-    :param visible_mask: Boolean mask of visible points. If provided, only
-        visible points are considered for matching.
+    :param renderer: The VTK renderer for world-to-display projection.
+    :param click_screen: (x, y) pixel position of the click.
+    :param display_x: World x array (local meters).
+    :param display_y: World y array (local meters).
+    :param display_z: World z array (rendered, with unit scaling + exaggeration).
+    :param visible_mask: Boolean mask; only visible points are candidates.
     :return: Index into the cloud arrays.
     """
-    dist = (
-        (display_x - picked_display[0]) ** 2
-        + (display_y - picked_display[1]) ** 2
-        + (cloud.z - picked_display[2]) ** 2
-    )
+    sx, sy = _world_to_screen(renderer, display_x, display_y, display_z)
+    dist = (sx - click_screen[0]) ** 2 + (sy - click_screen[1]) ** 2
     if visible_mask is not None:
         dist = np.where(visible_mask, dist, np.inf)
     return int(np.argmin(dist))
@@ -133,6 +161,7 @@ class EmbeddedSearch:
         self._display_cloud: PointCloudData | None = None
         self._display_x: np.ndarray | None = None
         self._display_y: np.ndarray | None = None
+        self._display_z: np.ndarray | None = None
         self._picked_point: np.ndarray | None = None
         self._pick_idx: int | None = None
         self._selected_lat: float | None = None
@@ -182,6 +211,7 @@ class EmbeddedSearch:
         self.path_color: str = "cyan"
         self.dist_color: str = "yellow"
         self._controls: str = CONTROLS_PYVISTA_TERRAIN
+        self._pick_tolerance: float = 0.015
         self._polydata: pv.PolyData | None = None
 
     @property
@@ -1262,6 +1292,26 @@ class EmbeddedSearch:
             self._preserve_camera = True
             self._render()
 
+    def set_pick_tolerance(self, tolerance: float) -> None:
+        """Update the point picking tolerance.
+
+        :param tolerance: Fraction of the render window diagonal.
+        """
+        self._pick_tolerance = tolerance
+        if self._display_cloud is not None:
+            self.plotter.disable_picking()
+            self.plotter.enable_point_picking(
+                callback=self._on_pick,
+                left_clicking=True,
+                picker="point",
+                show_point=False,
+                color=self.pick_color,
+                point_size=15,
+                show_message=False,
+                tolerance=self._pick_tolerance,
+            )
+            self._apply_controls()
+
     def set_point_size(self, size: int) -> None:
         """Update point size for all actors in place.
 
@@ -1525,6 +1575,7 @@ class EmbeddedSearch:
             self._display_y = (cloud.lat - self._center_lat) * _M_PER_DEG_LAT * s
             self._base_plot_z = cloud.z.astype(np.float64) * s
             plot_z = self._base_plot_z * self._z_exaggeration
+            self._display_z = plot_z
 
             if self._slice_elevation is not None:
                 if self._slice_show_above:
@@ -1536,6 +1587,7 @@ class EmbeddedSearch:
                     self._display_y = self._display_y[smask]
                     self._base_plot_z = self._base_plot_z[smask]
                     plot_z = plot_z[smask]
+                    self._display_z = plot_z
                     cloud = cloud.subset(smask)
                     self._display_cloud = cloud
 
@@ -1635,6 +1687,7 @@ class EmbeddedSearch:
             self._display_y = (cloud.lat - self._center_lat) * _M_PER_DEG_LAT * s
             self._base_plot_z = cloud.z.astype(np.float64) * s
             plot_z = self._base_plot_z * self._z_exaggeration
+            self._display_z = plot_z
 
             if self._slice_elevation is not None:
                 if self._slice_show_above:
@@ -1646,6 +1699,7 @@ class EmbeddedSearch:
                     self._display_y = self._display_y[smask]
                     self._base_plot_z = self._base_plot_z[smask]
                     plot_z = plot_z[smask]
+                    self._display_z = plot_z
 
             cmap = get_colormap(self._options.colorscale)
             if self._color_stretch != 1.0:
@@ -1691,7 +1745,7 @@ class EmbeddedSearch:
             color=self.pick_color,
             point_size=15,
             show_message=False,
-            tolerance=0.025,
+            tolerance=self._pick_tolerance,
         )
         self._build_surface_mesh()
 
@@ -1763,15 +1817,39 @@ class EmbeddedSearch:
             if not np.any(visible_mask):
                 return
 
+        iren = self.plotter.iren.interactor
+        click_pos = iren.GetEventPosition()
+        renderer = self.plotter.renderer
         self._pick_idx = _find_picked_index(
-            cloud, point, self._display_x, self._display_y,
+            renderer, click_pos,
+            self._display_x, self._display_y, self._display_z,
             visible_mask=visible_mask,
         )
 
+        # Derive coordinates from the matched point, not VTK's pick
+        idx = self._pick_idx
         s = self._unit_scale
-        real_lon = point[0] / (self._m_per_deg_lon * s) + self._center_lon
-        real_lat = point[1] / (_M_PER_DEG_LAT * s) + self._center_lat
-        z_m = point[2] / (s * self._z_exaggeration)
+        real_lon = float(cloud.lon[idx])
+        real_lat = float(cloud.lat[idx])
+        z_m = float(cloud.z[idx])
+
+        # Place selection marker at the correct screen-space matched point
+        matched_pos = np.array([
+            float(self._display_x[idx]),
+            float(self._display_y[idx]),
+            float(self._display_z[idx]),
+        ])
+        self._picked_point = matched_pos
+        for marker_name in ("_picked_point", "_elidar_pick_marker"):
+            if marker_name in self.plotter.actors:
+                self.plotter.remove_actor(marker_name)
+        self.plotter.add_points(
+            pv.PolyData(matched_pos),
+            color=self.pick_color,
+            point_size=15,
+            name="_elidar_pick_marker",
+            render_points_as_spheres=True,
+        )
 
         # Persist selection for re-highlighting after zoom
         self._selected_lat = real_lat

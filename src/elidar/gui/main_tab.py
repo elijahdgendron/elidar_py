@@ -82,6 +82,7 @@ FACTORY_DEFAULTS: dict = {
         "peak_color": "Lime",
         "path_color": "Cyan",
         "measure_color": "Yellow",
+        "selection_tolerance": "Default",
     },
     "sliders": {
         "z_exaggeration": 10,
@@ -809,6 +810,14 @@ class MainTab(QWidget):
         self.dist_color_combo.currentIndexChanged.connect(self._on_overlay_color_changed)
         colors_form.addRow("Measure Line:", self.dist_color_combo)
 
+        self.tolerance_combo = QComboBox()
+        self.tolerance_combo.addItem("Coarse", 0.025)
+        self.tolerance_combo.addItem("Default", 0.015)
+        self.tolerance_combo.addItem("Fine", 0.005)
+        self.tolerance_combo.setCurrentIndex(1)
+        self.tolerance_combo.currentIndexChanged.connect(self._on_tolerance_changed)
+        colors_form.addRow("Selection Tolerance:", self.tolerance_combo)
+
         self.options_tabs.addTab(colors_widget, "Markers")
 
         self.class_color_group = QWidget()
@@ -927,6 +936,11 @@ class MainTab(QWidget):
             QTimer.singleShot(0, lambda: self.embedded_search.set_point_size(value))
         self._mark_project_dirty()
 
+    def _on_tolerance_changed(self) -> None:
+        tolerance = self.tolerance_combo.currentData()
+        self.embedded_search.set_pick_tolerance(tolerance)
+        self._mark_project_dirty()
+
     def _on_overlay_color_changed(self) -> None:
         self.embedded_search.pick_color = self.pick_color_combo.currentData()
         self.embedded_search.marker_color = self.marker_color_combo.currentData()
@@ -1012,6 +1026,7 @@ class MainTab(QWidget):
                 "peak_color": self.peak_color_combo.currentText(),
                 "path_color": self.path_color_combo.currentText(),
                 "measure_color": self.dist_color_combo.currentText(),
+                "selection_tolerance": self.tolerance_combo.currentText(),
             },
             "sliders": {
                 "z_exaggeration": self.exag_slider.value(),
@@ -1039,7 +1054,7 @@ class MainTab(QWidget):
             self.controls_combo, self.markers_check, self.surface_check,
             self.pick_color_combo, self.marker_color_combo,
             self.peak_color_combo, self.path_color_combo, self.dist_color_combo,
-            self.exag_slider, self.stretch_slider,
+            self.tolerance_combo, self.exag_slider, self.stretch_slider,
         ]
         for w in widgets:
             w.blockSignals(True)
@@ -1072,6 +1087,8 @@ class MainTab(QWidget):
                 self.path_color_combo.setCurrentText(markers["path_color"])
             if "measure_color" in markers:
                 self.dist_color_combo.setCurrentText(markers["measure_color"])
+            if "selection_tolerance" in markers:
+                self.tolerance_combo.setCurrentText(markers["selection_tolerance"])
             if "z_exaggeration" in sliders:
                 self.exag_slider.setValue(sliders["z_exaggeration"])
             if "color_focus" in sliders:
@@ -1080,6 +1097,7 @@ class MainTab(QWidget):
             self.exag_value_label.setText(f"{self.exag_slider.value() / 10.0:.1f}x")
             self.stretch_value_label.setText(f"{self.stretch_slider.value() / 10.0:.1f}x")
             self.embedded_search.set_controls(self.controls_combo.currentData())
+            self.embedded_search._pick_tolerance = self.tolerance_combo.currentData()
 
             classifications = data.get("classifications", {})
             for cls in PERMANENT_CLASSES:
@@ -1150,6 +1168,7 @@ class MainTab(QWidget):
         es.set_point_size(self.point_size_spin.value())
         es.set_max_points(self.max_points_spin.value())
         es.set_controls(self.controls_combo.currentData())
+        es.set_pick_tolerance(self.tolerance_combo.currentData())
         es.set_background(self.bg_combo.currentData())
         es.pick_color = self.pick_color_combo.currentData()
         es.marker_color = self.marker_color_combo.currentData()
