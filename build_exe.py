@@ -1,6 +1,4 @@
-"""Build ELiDAR as a standalone Windows .exe using Nuitka.
-
-Run on Windows with Python 3.10 or 3.11:
+"""Build ELiDAR as a standalone executable using Nuitka.
 
     pip install nuitka ordered-set
     python build_exe.py
@@ -10,7 +8,7 @@ Or install the build extras first:
     pip install -e ".[build]"
     python build_exe.py
 
-Output: dist/ELiDAR.exe
+Output: dist/ELiDAR (or dist/ELiDAR.exe on Windows)
 """
 
 from __future__ import annotations
@@ -22,7 +20,7 @@ from pathlib import Path
 
 ENTRY_POINT = Path("src") / "elidar" / "cli.py"
 OUTPUT_DIR = "dist"
-OUTPUT_NAME = "ELiDAR.exe"
+OUTPUT_NAME = "ELiDAR.exe" if sys.platform == "win32" else "ELiDAR"
 
 INCLUDE_PACKAGES = [
     "elidar",
@@ -63,16 +61,11 @@ def _check_prerequisites() -> bool:
 
     major, minor = sys.version_info[:2]
     print(f"Python {major}.{minor}.{sys.version_info[2]}")
-    if not (major == 3 and minor in (10, 11)):
+    if not (major == 3 and minor in (10, 11, 12)):
         print(
-            f"  WARNING: Python 3.10 or 3.11 recommended for Open3D "
+            f"  WARNING: Python 3.10-3.12 recommended for Open3D "
             f"compatibility (found {major}.{minor})"
         )
-
-    if sys.platform != "win32":
-        print("  WARNING: This script builds a Windows .exe. Run it on Windows.")
-        print("           Nuitka does not support cross-compilation.")
-        ok = False
 
     for mod_name in ("nuitka", "ordered_set"):
         try:
@@ -113,8 +106,10 @@ def _build_command() -> list[str]:
     for mod in EXCLUDE_IMPORTS:
         cmd.append(f"--nofollow-import-to={mod}")
 
+    if sys.platform == "win32":
+        cmd.append("--windows-console-mode=attach")
+
     cmd.extend([
-        "--windows-console-mode=attach",
         f"--output-filename={OUTPUT_NAME}",
         f"--output-dir={OUTPUT_DIR}",
         str(ENTRY_POINT),
@@ -129,7 +124,7 @@ def main() -> int:
     :return: Exit code.
     """
     print("=" * 60)
-    print("ELiDAR — Nuitka .exe Build")
+    print("ELiDAR — Nuitka Build")
     print("=" * 60)
     print()
 

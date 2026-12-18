@@ -10,19 +10,23 @@ ELiDAR_py is a desktop application for manually analyzing LiDAR point cloud data
 
 ```
 +------------------+----------------------------------------------------------+
+| Current Project: None (or ● Project Name)                                    |
++------------------+----------------------------------------------------------+
 | Data Files       | [View: 3D|Top|Clear] status text                         |
-| Query Options    |    [Util: Auto Peak|Auto Saddle|Manual Saddle]           |
+|  File|Load|Vis   |    [Util: Auto Peak|Auto Saddle|Manual Saddle]           |
 | Display Options  |    [      Measure |Undo        |Redo         ]           |
 |   [Basic]        |              3D LiDAR Viewer                     Z  Color|
 |   [Classifications]             (pyvista embedded)                  Exag Focus|
-|   [Colors]       |                                                   |   |  |
+|   [Markers]      |                                                   |   |  |
 |                  +----------------------------------------------------------+
-| [    Load    ]   | [Zoom] [Fine] [Done] [Reselect] [Cancel] [Screenshot]   |
+| [    Load    ]   | [Zoom] [Fine] [Done] [Reselect] [Screenshot] [Reset View]|
 | [   Restart  ]   | Result: Elev | Unit | Lat | Lon                         |
-|                  |         Class | CRS | Type | [Save to Notes]             |
+|                  |         Class | CRS | Type                               |
 |                  | Log                                                      |
 +------------------+----------------------------------------------------------+
 ```
+
+The application has three top-level tabs: **Analysis** (main workspace), **Results** (table and export), and **Projects** (save/load sessions).
 
 ---
 
@@ -31,9 +35,13 @@ ELiDAR_py is a desktop application for manually analyzing LiDAR point cloud data
 1. Click **Add Files** or **Add Folder** to select LAS/LAZ files
 2. Multiple files can be loaded simultaneously (each with its own CRS)
 3. CRS is read directly from the LAZ file headers -- no DEM file needed
-4. The **Use tile center** checkbox (default) automatically centers on the loaded data
-5. **Search Radius** controls how far from the query center to include points
-6. Click **Load** to process and display the point cloud
+4. Each file has **Load** and **Visible** checkboxes:
+   - **Load**: Whether the file is included when clicking Load (unchecked files are skipped)
+   - **Visible**: Toggle file visibility in real time after loading (without reloading)
+5. Click **Load** to process and display the point cloud
+6. When multiple files are loaded, no spatial filter is applied -- all points from all checked files are included
+
+This per-file control lets you keep peak and saddle tiles in the same project even if they are geographically distant, loading only what you need.
 
 ---
 
@@ -68,7 +76,7 @@ Configurable via **Controls** in the Basic tab:
 ### Accepting a Selection
 - **[Done (D)]**: Accept the current point, reset to full view with a persistent label
 - Multiple results can be accepted in a single session -- each Done adds a labeled marker to the full view and a row to the Results tab
-- **[Cancel (Esc)]**: Reset to the original unzoomed view, clearing overlays and zoom state
+- **[Reset View (Esc)]**: Reset to the original unzoomed view, clearing overlays and zoom state
 
 ---
 
@@ -154,39 +162,54 @@ Located below the **Load** button in the left panel.
 |--------|-------------|
 | Coarse Zoom | Zoom factor for the Zoom button (default 2.0x) |
 | Fine Zoom | Zoom factor for the Fine button (default 1.3x) |
-| Display In | Feet (international), Feet (US Survey), or Meters |
-| Point Size | LiDAR point rendering size (1-20, default 10) |
-| Max Points | Maximum points per classification to display (1k-500k, default 50k) |
+| Display In | Feet, Feet (US Survey), or Meters |
+| Point Size | LiDAR point rendering size (1--20, default 10) |
+| Max Points | Maximum points per classification to display (1k--500k, default 50k) |
 | Background | Black (default), Gray, or White |
+| Controls | Mouse button scheme: PyVista Terrain (default), PyVista Standard, or GIS |
 | Show Markers | Toggle visibility of all overlay markers (selections, paths, labels) |
 | Show Surface | Toggle between point cloud and triangulated surface mesh (see Surface Mesh below) |
 | Force Unit | Override CRS unit detection (Auto/Feet/Meters) |
 
 ### Classifications Tab
-Shows each LiDAR classification found in the data with:
-- **Checkbox**: Toggle visibility (instant, no re-render)
-- **Colormap dropdown**: Per-class elevation coloring
 
-Default visibility:
-- Ground (class 2) and Snow/Ice (class 21) are shown
-- Unclassified, noise, and other classes are hidden
-- If no ground/ice exists, all classes are shown
+Three classifications are **always present** regardless of loaded data:
+- **Unclassified** (class 1) -- not visible by default, Greyscale colormap
+- **Ground** (class 2) -- visible by default, Turbo colormap
+- **Snow/Ice** (class 21) -- visible by default, Ice colormap
+
+When data loads, additional classifications appear below these. Dynamic classes default to not visible.
+
+Each classification has:
+- **Checkbox**: Toggle visibility (triggers re-render)
+- **Colormap dropdown**: Per-class elevation coloring
 
 Available colormaps: Jet, Turbo, Winter, Ice, Greyscale, BR (blue-red), Forest
 
-The **Ice** colormap (gray-to-ice-blue-to-white) is designed for snow/ice data and is visually distinct from Turbo's warm rainbow used for ground.
-
-The **Forest** colormap (dark green gradient) is designed for unclassified vegetation data.
-
-### Colors Tab
-Configurable overlay colors:
+### Markers Tab
+Configurable overlay colors and selection tolerance:
 | Element | Default | Description |
 |---------|---------|-------------|
-| Current Pick | Red | The pyvista click highlight |
+| Current Pick | Red | The click highlight |
 | Selection | Magenta | The persistent selection marker |
 | Peak Markers | Lime | Reference peaks for saddle analysis |
 | Saddle Path | Cyan | The minimax path line |
 | Measure Line | Yellow | The distance measurement line |
+| Selection Tolerance | Default | Pick precision: Coarse, Default, or Fine |
+
+**Selection Tolerance** controls the screen-space radius for point picking. Use Fine when nearby points from different classifications are hard to select individually.
+
+### Saving Defaults
+
+Below the Display Options tabs, three buttons manage default settings:
+
+| Button | Action |
+|--------|--------|
+| **Reset to Defaults** | Reset all settings to your saved defaults (or factory if none saved) |
+| **Save Current as Default** | Save current settings to `~/.elidar/defaults.json` for future sessions |
+| **Factory Defaults** | Reset all settings to the built-in factory defaults |
+
+Saved defaults are loaded on startup. They include all Basic, Markers, and Classifications tab settings plus the Z Exaggeration and Color Focus sliders.
 
 ---
 
@@ -198,9 +221,12 @@ Filter the point cloud by elevation to isolate terrain features:
 2. Set the direction: **Above** (show points above the cutoff) or **Below** (show points below).
 3. Enter the cutoff elevation in the text field (in display units).
 4. Click **[Slice]** again to toggle off and restore all points.
-5. Click **[Keep]** to permanently remove the hidden points and resample. This is undoable.
 
 The colorbar updates to reflect the min/max of the visible (sliced) data.
+
+### Keep
+
+Click **[Keep]** to permanently remove the hidden (sliced-away) points and resample the display. This is useful when vegetation or noise obscures the terrain. Keep is undoable with **Undo**.
 
 ---
 
@@ -245,7 +271,7 @@ After selecting a point (manually, via Auto Peak, or via saddle analysis):
 | Field | Description |
 |-------|-------------|
 | Elev | Elevation in the current display unit |
-| Unit | Current display unit (ft (international), ft (US survey), m) |
+| Unit | Current display unit (ft, ft (US survey), m) |
 | Lat | Latitude in degrees |
 | Lon | Longitude in degrees |
 | Class | ASPRS classification name and code, e.g. "Ground (2)" |
@@ -265,11 +291,14 @@ Fields at the top of the tab for the peak being analyzed:
 - **Source**: Data source identifier. Defaults to `<Source>` in the export if blank.
 
 ### Results Table
-Each accepted result appears as a row with columns: star (designation), Type, Elevation, Lat, Lon, Class, Note.
+Each accepted result appears as a row with columns: star (designation), Type, Elevation, Lat, Lon, Class, Color, Note.
 
 - The **star** column contains radio buttons to designate one row as the canonical Peak and one as the Saddle.
 - Only one Peak and one Saddle can be designated at a time.
 - Results typed "Peak" or "Saddle" during selection are auto-designated if no designation exists yet.
+- The **Color** column has a dropdown per row for choosing a marker color. Colors cycle through a default palette (red, lime, cyan, magenta, yellow, orange, white, pink).
+
+Click empty space below the rows to deselect.
 
 ### Row Edit
 Select a row to edit its Type (Peak/Saddle/Manual) and Note in the editing section below the table. **Delete** removes the selected row. **Clear All** removes all rows (with confirmation).
@@ -287,8 +316,17 @@ PeakName|LoJ_ID|summit_lat|summit_lon|summit_elev|saddle_lat|saddle_lon|saddle_e
 ```
 Click **Copy** to copy it to the clipboard.
 
+### Show On Plot
+
+Click **Show On Plot** to display result markers on the 3D viewer:
+- If a row is selected, only that result is shown.
+- If no row is selected, all results are shown.
+- Each marker appears as a colored sphere at the point's location with a vertical line and label showing the row number, type, and elevation.
+- Marker colors match the Color column in the table. Changing a color updates the plot immediately.
+- Click **Clear From Plot** to remove all result markers.
+
 ### Notes
-Free-form text area at the bottom. Content is included in the export string's Notes field. Can be saved to a text file.
+Free-form text area at the bottom. Content is included in the export string's Notes field. Notes are saved automatically when using Projects.
 
 ---
 
@@ -300,13 +338,37 @@ Free-form text area at the bottom. Content is included in the export string's No
 | F | Fine zoom |
 | D / Enter | Accept selection (Done) |
 | R | Reselect last Auto Peak / Saddle result |
-| Escape | Cancel |
+| Escape | Reset view |
 
 ---
 
 ## Screenshot
 
 Click **[Screenshot]** to save the current 3D view as a PNG file. The save dialog defaults to the directory containing the loaded LAZ files.
+
+---
+
+## Projects
+
+The **Projects** tab lets you save and restore full sessions (files, settings, and results) across launches. Data is not stored in the project -- click Load to reload after opening a project.
+
+### Creating a Project
+Click **New Project** and enter a name. The current session state is saved immediately. Project files are stored in `~/.elidar/projects/` as individual JSON files.
+
+### Opening a Project
+Double-click a project in the list, or select it and click **Open Selected**. The GUI resets and restores the project's files, settings, and results.
+
+### Auto-Save
+Every change (file additions, setting changes, results) is saved to the active project immediately. The project banner at the top of the Analysis and Results tabs shows a green indicator (●) when saved. If a save fails, the indicator turns orange as a warning.
+
+### Closing a Project
+Click **Close Project** to deactivate auto-save and reset the GUI to its default state. The project file is not deleted.
+
+### Deleting a Project
+Select a project and click **Delete Selected** (red button). A confirmation dialog appears before deletion. This permanently removes the project file.
+
+### Project Banner
+A thin banner at the top of the Analysis and Results tabs shows the active project name with a save-status indicator, or "Current Project: None" when no project is active.
 
 ---
 

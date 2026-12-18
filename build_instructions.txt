@@ -1,6 +1,56 @@
-On windows, do the following steps to build the exe:
+Building a Standalone ELiDAR Executable
+========================================
 
+ELiDAR uses Nuitka to build a standalone executable. Nuitka compiles
+Python to C, then compiles the C code into a native binary. The
+result runs on any machine of the same OS with no Python installation
+required.
+
+Nuitka does NOT cross-compile. Build on the target OS:
+  - Windows build -> Windows .exe
+  - Linux build   -> Linux binary
+  - macOS build   -> macOS binary
+
+
+Prerequisites
+-------------
+- Python 3.10, 3.11, or 3.12
+- A C compiler:
+    Windows: MSVC (Visual Studio Build Tools) or MinGW64
+             Nuitka will offer to download MinGW64 if none found.
+    Linux:   gcc (usually pre-installed)
+    macOS:   Xcode Command Line Tools (xcode-select --install)
+
+
+Windows
+-------
 python -m venv env
 env\Scripts\activate
-pip install -e .[gui|build]
->pyinstaller --onefile --runtime-hook runtime_hook.py --add-data "src/elidar/gui/resources;elidar/gui/resources" src/elidar/__main__.py -n elidar
+pip install -e ".[gui,build]"
+python build_exe.py
+
+Output: dist\ELiDAR.exe
+
+
+Linux / macOS
+-------------
+python -m venv env
+source env/bin/activate
+pip install -e ".[gui,build]"
+python build_exe.py
+
+Output: dist/ELiDAR
+
+
+Notes
+-----
+- First build takes 10-30 minutes (Nuitka compilation cache speeds
+  up subsequent builds).
+- Expected output size: 500MB-1GB (includes VTK, PyQt6, scipy, etc.)
+- The build script (build_exe.py) auto-detects the platform and
+  adjusts flags accordingly.
+- If the build fails with missing modules, verify all deps are
+  installed: pip install -e ".[gui]"
+- If the binary crashes on launch, try editing build_exe.py to
+  remove --onefile (produces a folder instead of a single file,
+  avoids temp-extraction issues).

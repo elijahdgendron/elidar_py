@@ -32,7 +32,7 @@ You only need the LAZ/LAS file. CRS is read directly from the file.
 
 ## Documentation
 
-- [Tutorial](docs/tutorial.md) -- step-by-step guide to finding prominence
+- [User Guide & Tutorial](docs/ELiDAR_User_Guide_and_Tutorial.docx) -- step-by-step guide to finding prominence
 - [Features](FEATURES.md) -- full reference for the GUI, tools, display options, and saddle analysis
 
 ## Dependencies
