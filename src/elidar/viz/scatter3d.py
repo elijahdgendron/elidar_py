@@ -160,6 +160,7 @@ class EmbeddedSearch:
         self._class_cmaps: dict[int, ColorScale] = {}
         self._class_actors: dict[int, object] = {}
         self._visible_classes: set[int] | None = None
+        self._visible_files: set[int] | None = None
         self._marker_actors: list[object] = []
         self._markers_visible: bool = True
         self._surface_visible: bool = False
@@ -197,9 +198,12 @@ class EmbeddedSearch:
         wc = self._working_cloud
         if wc is None:
             return 0
+        mask = np.ones(wc.n_points, dtype=bool)
+        if self._visible_files is not None and wc.file_id is not None:
+            mask &= np.isin(wc.file_id, list(self._visible_files))
         if self._visible_classes is not None and wc.classification is not None:
-            return int(np.isin(wc.classification, list(self._visible_classes)).sum())
-        return wc.n_points
+            mask &= np.isin(wc.classification, list(self._visible_classes))
+        return int(mask.sum())
 
     def set_controls(self, controls: str) -> None:
         """Set the mouse control scheme and apply it immediately if a scene is loaded.
@@ -1238,6 +1242,26 @@ class EmbeddedSearch:
             self._build_surface_mesh()
         self.plotter.render()
 
+    def set_file_visible(self, file_idx: int, visible: bool) -> None:
+        """Toggle visibility of a source file's points and re-render.
+
+        :param file_idx: File index (matches order passed to the loader).
+        :param visible: Whether to show or hide.
+        """
+        if self._visible_files is None:
+            wc = self._working_cloud
+            if wc is not None and wc.file_id is not None:
+                self._visible_files = set(int(f) for f in np.unique(wc.file_id))
+            else:
+                self._visible_files = set()
+        if visible:
+            self._visible_files.add(file_idx)
+        else:
+            self._visible_files.discard(file_idx)
+        if self._display_cloud is not None:
+            self._preserve_camera = True
+            self._render()
+
     def set_point_size(self, size: int) -> None:
         """Update point size for all actors in place.
 
@@ -1419,6 +1443,14 @@ class EmbeddedSearch:
 
     def _render_inner(self) -> None:
         wc = self._working_cloud
+
+        if self._visible_files is not None and wc.file_id is not None:
+            file_mask = np.isin(wc.file_id, list(self._visible_files))
+            wc = wc.subset(file_mask)
+            if wc.n_points == 0:
+                self.plotter.clear()
+                return
+
         s = self._unit_scale
         # Short label for colorbar; full label is in _display_unit for results
         unit = "ft" if "ft" in self._display_unit else "m"

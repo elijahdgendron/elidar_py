@@ -163,6 +163,7 @@ class PointCloudData:
     :param lon: Longitude in degrees (populated after reprojection).
     :param classification: LiDAR classification codes, if available.
     :param intensity: Return intensity values, if available.
+    :param file_id: Per-point source file index assigned during multi-file merge.
     """
 
     x: NDArray[np.float64]
@@ -172,6 +173,7 @@ class PointCloudData:
     lon: NDArray[np.float64] = field(default_factory=lambda: np.array([]))
     classification: NDArray[np.uint8] | None = None
     intensity: NDArray[np.uint16] | None = None
+    file_id: NDArray[np.int32] | None = None
 
     @property
     def n_points(self) -> int:
@@ -192,4 +194,5 @@ class PointCloudData:
             lon=self.lon[mask] if len(self.lon) > 0 else np.array([]),
             classification=self.classification[mask] if self.classification is not None else None,
             intensity=self.intensity[mask] if self.intensity is not None else None,
+            file_id=self.file_id[mask] if self.file_id is not None else None,
         )

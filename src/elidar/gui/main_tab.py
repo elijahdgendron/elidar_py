@@ -26,9 +26,9 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
-    QListWidget,
     QMessageBox,
     QPushButton,
     QSlider,
@@ -37,6 +37,8 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QTabWidget,
     QTextEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -128,11 +130,11 @@ class _LoadWorker(QThread):
                 lat = float(np.mean(cloud.lat))
                 lon = float(np.mean(cloud.lon))
 
-            cloud = _spatial_filter(cloud, lat, lon, self.options.query_radius_deg)
-
-            if cloud.n_points == 0:
-                self.error.emit("Query point is not within the LAS data extent")
-                return
+            if len(self.las_paths) == 1:
+                cloud = _spatial_filter(cloud, lat, lon, self.options.query_radius_deg)
+                if cloud.n_points == 0:
+                    self.error.emit("Query point is not within the LAS data extent")
+                    return
 
             if self.options.clean_data:
                 cloud = cleaning.clean(
@@ -210,6 +212,7 @@ class MainTab(QWidget):
         self._tools_tab = None
         self._done_allowed: bool = False
         self._project_manager: ProjectManager | None = None
+        self._loaded_file_indices: dict[int, int] = {}
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -637,8 +640,19 @@ class MainTab(QWidget):
         btn_row.addWidget(self.clear_btn)
         layout.addLayout(btn_row)
 
-        self.file_list = QListWidget()
-        self.file_list.setMaximumHeight(80)
+        self.file_list = QTreeWidget()
+        self.file_list.setHeaderLabels(["File", "Load", "Visible"])
+        self.file_list.setMaximumHeight(100)
+        self.file_list.setRootIsDecorated(False)
+        self.file_list.setStyleSheet("QTreeWidget { background-color: #1e1e1e; }")
+        header = self.file_list.header()
+        header.setStyleSheet("QHeaderView::section { color: #777; padding: 0px 4px; }")
+        header.setFixedHeight(18)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.file_list.itemChanged.connect(self._on_file_item_changed)
         layout.addWidget(self.file_list)
 
         self.clean_check = QCheckBox("Clean Data")
@@ -1201,9 +1215,17 @@ class MainTab(QWidget):
 
     def collect_project_state(self) -> dict:
         """Snapshot the full project state (files + settings + results)."""
+        files = []
+        for i in range(self.file_list.topLevelItemCount()):
+            item = self.file_list.topLevelItem(i)
+            files.append({
+                "path": item.data(0, 256),
+                "load": item.checkState(1) == Qt.CheckState.Checked,
+                "visible": item.checkState(2) == Qt.CheckState.Checked,
+            })
         state: dict = {
             "version": 1,
-            "files": self._get_las_paths(),
+            "files": files,
             "settings": self._collect_display_defaults(),
         }
         if self._tools_tab is not None:
@@ -1218,9 +1240,16 @@ class MainTab(QWidget):
         if self._tools_tab is not None:
             self._tools_tab.clear_results()
 
-        # Restore file list
-        for path in data.get("files", []):
-            self._add_file_to_list(path)
+        # Restore file list (supports both old string format and new dict format)
+        for entry in data.get("files", []):
+            if isinstance(entry, str):
+                self._add_file_to_list(entry)
+            else:
+                self._add_file_to_list(
+                    entry["path"],
+                    load=entry.get("load", True),
+                    visible=entry.get("visible", True),
+                )
 
         # Restore settings (overrides factory defaults above)
         settings = data.get("settings")
@@ -1233,11 +1262,9 @@ class MainTab(QWidget):
             self._tools_tab.apply_results_state(results)
 
         # Set file browser default to the first file's directory
-        files = data.get("files", [])
-        if files:
-            from pathlib import Path as _Path
-            parent = str(_Path(files[0]).parent)
-            self.settings.setValue("last_dir", parent)
+        all_paths = self._get_all_file_paths()
+        if all_paths:
+            self.settings.setValue("last_dir", str(Path(all_paths[0]).parent))
 
     def _build_action_group(self) -> QWidget:
         widget = QWidget()
@@ -1282,28 +1309,54 @@ class MainTab(QWidget):
                 self._add_file_to_list(str(f))
             self._mark_project_dirty()
 
-    def _add_file_to_list(self, path: str) -> None:
-        """Add a file to the list, displaying only the filename."""
+    def _add_file_to_list(
+        self, path: str, load: bool = True, visible: bool = True,
+    ) -> None:
+        """Add a file to the tree with Load and Visible checkboxes."""
         if self._file_in_list(path):
             return
-        from PyQt6.QtWidgets import QListWidgetItem
-        item = QListWidgetItem(Path(path).name)
-        item.setToolTip(path)
-        item.setData(256, path)
-        self.file_list.addItem(item)
+        item = QTreeWidgetItem([Path(path).name, "", ""])
+        item.setToolTip(0, path)
+        item.setData(0, 256, path)
+        item.setCheckState(1, Qt.CheckState.Checked if load else Qt.CheckState.Unchecked)
+        item.setCheckState(2, Qt.CheckState.Checked if visible else Qt.CheckState.Unchecked)
+        self.file_list.addTopLevelItem(item)
+
+    def _on_file_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
+        if column == 2 and self.embedded_search.is_active:
+            idx = self.file_list.indexOfTopLevelItem(item)
+            file_idx = self._loaded_file_indices.get(idx)
+            if file_idx is not None:
+                visible = item.checkState(2) == Qt.CheckState.Checked
+                self.embedded_search.set_file_visible(file_idx, visible)
+        self._mark_project_dirty()
 
     def _on_clear_files(self) -> None:
         self.file_list.clear()
+        self._loaded_file_indices = {}
         self._mark_project_dirty()
 
     def _file_in_list(self, path: str) -> bool:
-        for i in range(self.file_list.count()):
-            if self.file_list.item(i).data(256) == path:
+        for i in range(self.file_list.topLevelItemCount()):
+            if self.file_list.topLevelItem(i).data(0, 256) == path:
                 return True
         return False
 
     def _get_las_paths(self) -> list[str]:
-        return [self.file_list.item(i).data(256) for i in range(self.file_list.count())]
+        """Return paths of files with the Load checkbox checked."""
+        paths = []
+        for i in range(self.file_list.topLevelItemCount()):
+            item = self.file_list.topLevelItem(i)
+            if item.checkState(1) == Qt.CheckState.Checked:
+                paths.append(item.data(0, 256))
+        return paths
+
+    def _get_all_file_paths(self) -> list[str]:
+        """Return all file paths regardless of checkbox state."""
+        return [
+            self.file_list.topLevelItem(i).data(0, 256)
+            for i in range(self.file_list.topLevelItemCount())
+        ]
 
     # --- Analyze ---
 
@@ -1324,6 +1377,15 @@ class MainTab(QWidget):
         if not paths:
             QMessageBox.warning(self, "No Files", "Add at least one LAS/LAZ file.")
             return
+
+        # Map tree widget row → file_id for loaded files
+        self._loaded_file_indices = {}
+        file_idx = 0
+        for row in range(self.file_list.topLevelItemCount()):
+            item = self.file_list.topLevelItem(row)
+            if item.checkState(1) == Qt.CheckState.Checked:
+                self._loaded_file_indices[row] = file_idx
+                file_idx += 1
 
         options = self._get_options()
 
@@ -1380,6 +1442,15 @@ class MainTab(QWidget):
         )
 
         self.embedded_search.set_point_size(self.point_size_spin.value())
+
+        # Apply initial file visibility from Visible checkboxes
+        for row, file_idx in self._loaded_file_indices.items():
+            item = self.file_list.topLevelItem(row)
+            if item is not None:
+                visible = item.checkState(2) == Qt.CheckState.Checked
+                if not visible:
+                    self.embedded_search.set_file_visible(file_idx, False)
+
         self._set_search_controls(True)
         self._update_mode_label()
         self._log(f"Loaded {cloud.n_points:,} points. Click to select.")
@@ -1570,6 +1641,7 @@ class MainTab(QWidget):
         self._update_mode_label()
         self._clear_result_fields()
         self.file_list.clear()
+        self._loaded_file_indices = {}
 
         bg_files = sorted(self._bg_dir.glob("background_*.png"))
         if bg_files:

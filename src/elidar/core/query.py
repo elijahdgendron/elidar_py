@@ -62,9 +62,10 @@ def _load_and_merge(
     all_z_m: list[np.ndarray] = []
     all_cls: list[np.ndarray] = []
     all_int: list[np.ndarray] = []
+    all_fid: list[np.ndarray] = []
     first_crs: CrsInfo | None = None
 
-    for p in paths:
+    for file_idx, p in enumerate(paths):
         crs_info = resolve_crs(p, dem_path=options.dem_path, force_unit=options.force_unit)
         logger.info("  %s: CRS=%s, unit=%s", p.name, crs_info.source, crs_info.unit_name)
 
@@ -93,6 +94,8 @@ def _load_and_merge(
         else:
             all_int.append(np.zeros(n, dtype=np.uint16))
 
+        all_fid.append(np.full(n, file_idx, dtype=np.int32))
+
         if first_crs is None:
             first_crs = crs_info
 
@@ -108,6 +111,7 @@ def _load_and_merge(
         lon=lon,
         classification=np.concatenate(all_cls),
         intensity=np.concatenate(all_int),
+        file_id=np.concatenate(all_fid),
     )
 
     # Z is always meters after merge; track original unit for axis labeling
