@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 )
 
 from elidar.core.types import ASPRS_CLASSIFICATION_NAMES
+from elidar.gui.fonts import monospace_font
 
 logger = logging.getLogger(__name__)
 
@@ -262,11 +263,13 @@ class ToolsTab(QWidget):
         self.export_preview.setPlaceholderText(
             "Designate a ▲ Peak and ▼ Saddle to generate export string"
         )
-        self.export_preview.setStyleSheet("font-family: monospace; font-size: 11px;")
+        self.export_preview.setFont(monospace_font(11))
         export_row.addWidget(self.export_preview)
 
         self.copy_export_btn = QPushButton("Copy")
-        self.copy_export_btn.setFixedWidth(50)
+        self.copy_export_btn.ensurePolished()
+        # At least the label width: larger platform fonts (macOS) clip at 50px.
+        self.copy_export_btn.setFixedWidth(max(50, self.copy_export_btn.sizeHint().width()))
         self.copy_export_btn.setEnabled(False)
         self.copy_export_btn.clicked.connect(self._on_copy_export)
         export_row.addWidget(self.copy_export_btn)
