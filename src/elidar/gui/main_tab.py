@@ -58,6 +58,39 @@ from elidar.viz.scatter3d import EmbeddedSearch, PickResult
 
 logger = logging.getLogger(__name__)
 
+PERMANENT_CLASSES = [1, 2, 21]
+
+FACTORY_DEFAULTS: dict = {
+    "version": 1,
+    "basic": {
+        "coarse_zoom": 2.0,
+        "fine_zoom": 1.3,
+        "display_unit": "Feet",
+        "point_size": 10,
+        "max_points": 50000,
+        "background": "Black",
+        "controls": "PyVista Terrain (default)",
+        "show_markers": True,
+        "show_surface": False,
+    },
+    "markers": {
+        "pick_color": "Red",
+        "selection_color": "Magenta",
+        "peak_color": "Lime",
+        "path_color": "Cyan",
+        "measure_color": "Yellow",
+    },
+    "sliders": {
+        "z_exaggeration": 10,
+        "color_focus": 10,
+    },
+    "classifications": {
+        "1": {"visible": False, "colormap": "Greyscale"},
+        "2": {"visible": True, "colormap": "Turbo"},
+        "21": {"visible": True, "colormap": "Ice"},
+    },
+}
+
 
 class _LoadWorker(QThread):
     """Background thread for loading and processing LiDAR data."""
@@ -557,6 +590,13 @@ class MainTab(QWidget):
         self.plotter.add_key_event("Return", self._on_done)
         self.plotter.add_key_event("Escape", self._on_cancel)
 
+        # Restore saved display defaults (if any)
+        from elidar.gui.persistence import load_json
+
+        saved = load_json("defaults.json")
+        if saved is not None:
+            self._apply_display_defaults(saved)
+
     def set_tools_tab(self, tools_tab: object) -> None:
         """Set the tools tab reference for forwarding results."""
         self._tools_tab = tools_tab
@@ -686,15 +726,13 @@ class MainTab(QWidget):
 
         self.options_tabs.addTab(basic, "Basic")
 
-        # --- Advanced tab (classification colors, populated after data loads) ---
+        # --- Classifications tab ---
         self._adv_widget = QWidget()
         self._class_color_combos: dict[int, QComboBox] = {}
         self._class_visible_checks: dict[int, QCheckBox] = {}
         self.class_color_layout = QFormLayout(self._adv_widget)
         self.class_color_layout.setContentsMargins(4, 4, 4, 4)
-        self._adv_placeholder = QLabel("Load data to see classifications")
-        self._adv_placeholder.setStyleSheet("color: #888;")
-        self.class_color_layout.addRow(self._adv_placeholder)
+        self._build_permanent_class_rows()
         self.options_tabs.addTab(self._adv_widget, "Classifications")
 
         # --- Colors tab ---
@@ -748,39 +786,82 @@ class MainTab(QWidget):
 
         self.color_combo = None
 
+        defaults_row = QHBoxLayout()
+        self.save_defaults_btn = QPushButton("Save current as default")
+        self.save_defaults_btn.setToolTip(
+            "Save the current display settings as defaults for future sessions\n"
+            "(stored in ~/.elidar/defaults.json)"
+        )
+        self.save_defaults_btn.clicked.connect(self._on_save_defaults)
+        defaults_row.addWidget(self.save_defaults_btn)
+
+        self.reset_defaults_btn = QPushButton("Reset to default")
+        self.reset_defaults_btn.setToolTip("Reset all display settings to factory defaults")
+        self.reset_defaults_btn.clicked.connect(self._on_reset_defaults)
+        defaults_row.addWidget(self.reset_defaults_btn)
+
+        outer.addLayout(defaults_row)
+
         return group
 
+    def _add_class_row(self, cls: int, visible: bool, colormap: ColorScale) -> None:
+        """Add a single classification row (checkbox + colormap combo) to the tab."""
+        row = QHBoxLayout()
+
+        check = QCheckBox()
+        check.setChecked(visible)
+        check.toggled.connect(lambda checked, c=cls: self._on_class_visibility_toggled(c, checked))
+        self._class_visible_checks[cls] = check
+        row.addWidget(check)
+
+        combo = QComboBox()
+        for cs in ColorScale:
+            combo.addItem(cs.value.capitalize(), cs)
+        combo.setCurrentText(colormap.value.capitalize())
+        combo.currentIndexChanged.connect(self._on_live_option_changed)
+        self._class_color_combos[cls] = combo
+        row.addWidget(combo, stretch=1)
+
+        name = ASPRS_CLASSIFICATION_NAMES.get(cls, f"Class {cls}")
+        self.class_color_layout.addRow(f"{name}:", row)
+
+    def _build_permanent_class_rows(self) -> None:
+        """Create the always-visible classification rows (Ground, Snow/Ice, Unclassified)."""
+        for cls in PERMANENT_CLASSES:
+            visible = cls in SURFACE_CLASSES
+            cmap = DEFAULT_CLASS_CMAPS.get(cls, DEFAULT_CMAP)
+            self._add_class_row(cls, visible, cmap)
+
     def _populate_class_colors(self, classifications: list[int]) -> None:
-        """Build per-classification colormap dropdowns + visibility checkboxes."""
+        """Rebuild classification rows: permanent first, then dynamic from loaded data."""
+        # Snapshot current permanent-class settings before clearing
+        perm_state: dict[int, tuple[bool, ColorScale]] = {}
+        for cls in PERMANENT_CLASSES:
+            if cls in self._class_visible_checks:
+                perm_state[cls] = (
+                    self._class_visible_checks[cls].isChecked(),
+                    self._class_color_combos[cls].currentData(),
+                )
+
         while self.class_color_layout.rowCount() > 0:
             self.class_color_layout.removeRow(0)
         self._class_color_combos.clear()
         self._class_visible_checks.clear()
 
-        # Default: show surface classes (Ground + Snow/Ice).
-        # If none are present, show all so the view isn't empty.
-        has_surface = bool(SURFACE_CLASSES & set(classifications))
+        # Rebuild permanent rows, preserving user choices
+        for cls in PERMANENT_CLASSES:
+            if cls in perm_state:
+                visible, cmap = perm_state[cls]
+            else:
+                visible = cls in SURFACE_CLASSES
+                cmap = DEFAULT_CLASS_CMAPS.get(cls, DEFAULT_CMAP)
+            self._add_class_row(cls, visible, cmap)
 
-        for cls in sorted(classifications):
-            row = QHBoxLayout()
-
-            check = QCheckBox()
-            check.setChecked(cls in SURFACE_CLASSES if has_surface else True)
-            check.toggled.connect(lambda checked, c=cls: self._on_class_visibility_toggled(c, checked))
-            self._class_visible_checks[cls] = check
-            row.addWidget(check)
-
-            combo = QComboBox()
-            for cs in ColorScale:
-                combo.addItem(cs.value.capitalize(), cs)
-            default = DEFAULT_CLASS_CMAPS.get(cls, DEFAULT_CMAP)
-            combo.setCurrentText(default.value.capitalize())
-            combo.currentIndexChanged.connect(self._on_live_option_changed)
-            self._class_color_combos[cls] = combo
-            row.addWidget(combo, stretch=1)
-
-            name = ASPRS_CLASSIFICATION_NAMES.get(cls, f"Class {cls}")
-            self.class_color_layout.addRow(f"{name}:", row)
+        # Dynamic classes (not already permanent) — not visible by default
+        dynamic = sorted(c for c in classifications if c not in PERMANENT_CLASSES)
+        for cls in dynamic:
+            cmap = DEFAULT_CLASS_CMAPS.get(cls, DEFAULT_CMAP)
+            self._add_class_row(cls, False, cmap)
 
     def _get_class_cmaps(self) -> dict[int, ColorScale]:
         """Read the current per-classification colormap selections."""
@@ -861,6 +942,173 @@ class MainTab(QWidget):
     def _on_controls_changed(self) -> None:
         controls = self.controls_combo.currentData()
         self.embedded_search.set_controls(controls)
+
+    # --- Default settings persistence ---
+
+    def _collect_display_defaults(self) -> dict:
+        """Read current widget values into a dict for JSON persistence."""
+        return {
+            "version": 1,
+            "basic": {
+                "coarse_zoom": self.zoom_spin.value(),
+                "fine_zoom": self.fine_zoom_spin.value(),
+                "display_unit": self.display_unit_combo.currentText(),
+                "point_size": self.point_size_spin.value(),
+                "max_points": self.max_points_spin.value(),
+                "background": self.bg_combo.currentText(),
+                "controls": self.controls_combo.currentText(),
+                "show_markers": self.markers_check.isChecked(),
+                "show_surface": self.surface_check.isChecked(),
+            },
+            "markers": {
+                "pick_color": self.pick_color_combo.currentText(),
+                "selection_color": self.marker_color_combo.currentText(),
+                "peak_color": self.peak_color_combo.currentText(),
+                "path_color": self.path_color_combo.currentText(),
+                "measure_color": self.dist_color_combo.currentText(),
+            },
+            "sliders": {
+                "z_exaggeration": self.exag_slider.value(),
+                "color_focus": self.stretch_slider.value(),
+            },
+            "classifications": {
+                str(cls): {
+                    "visible": self._class_visible_checks[cls].isChecked(),
+                    "colormap": self._class_color_combos[cls].currentData().value.capitalize(),
+                }
+                for cls in PERMANENT_CLASSES
+                if cls in self._class_visible_checks
+            },
+        }
+
+    def _apply_display_defaults(self, data: dict) -> None:
+        """Restore widget values from a saved-defaults dict, blocking signals."""
+        basic = data.get("basic", {})
+        markers = data.get("markers", {})
+        sliders = data.get("sliders", {})
+
+        widgets = [
+            self.zoom_spin, self.fine_zoom_spin, self.display_unit_combo,
+            self.point_size_spin, self.max_points_spin, self.bg_combo,
+            self.controls_combo, self.markers_check, self.surface_check,
+            self.pick_color_combo, self.marker_color_combo,
+            self.peak_color_combo, self.path_color_combo, self.dist_color_combo,
+            self.exag_slider, self.stretch_slider,
+        ]
+        for w in widgets:
+            w.blockSignals(True)
+        try:
+            if "coarse_zoom" in basic:
+                self.zoom_spin.setValue(basic["coarse_zoom"])
+            if "fine_zoom" in basic:
+                self.fine_zoom_spin.setValue(basic["fine_zoom"])
+            if "display_unit" in basic:
+                self.display_unit_combo.setCurrentText(basic["display_unit"])
+            if "point_size" in basic:
+                self.point_size_spin.setValue(basic["point_size"])
+            if "max_points" in basic:
+                self.max_points_spin.setValue(basic["max_points"])
+            if "background" in basic:
+                self.bg_combo.setCurrentText(basic["background"])
+            if "controls" in basic:
+                self.controls_combo.setCurrentText(basic["controls"])
+            if "show_markers" in basic:
+                self.markers_check.setChecked(basic["show_markers"])
+            if "show_surface" in basic:
+                self.surface_check.setChecked(basic["show_surface"])
+            if "pick_color" in markers:
+                self.pick_color_combo.setCurrentText(markers["pick_color"])
+            if "selection_color" in markers:
+                self.marker_color_combo.setCurrentText(markers["selection_color"])
+            if "peak_color" in markers:
+                self.peak_color_combo.setCurrentText(markers["peak_color"])
+            if "path_color" in markers:
+                self.path_color_combo.setCurrentText(markers["path_color"])
+            if "measure_color" in markers:
+                self.dist_color_combo.setCurrentText(markers["measure_color"])
+            if "z_exaggeration" in sliders:
+                self.exag_slider.setValue(sliders["z_exaggeration"])
+            if "color_focus" in sliders:
+                self.stretch_slider.setValue(sliders["color_focus"])
+
+            self.exag_value_label.setText(f"{self.exag_slider.value() / 10.0:.1f}x")
+            self.stretch_value_label.setText(f"{self.stretch_slider.value() / 10.0:.1f}x")
+            self.embedded_search.set_controls(self.controls_combo.currentData())
+
+            classifications = data.get("classifications", {})
+            for cls in PERMANENT_CLASSES:
+                key = str(cls)
+                if key not in classifications:
+                    continue
+                entry = classifications[key]
+                if cls in self._class_visible_checks:
+                    self._class_visible_checks[cls].blockSignals(True)
+                    self._class_visible_checks[cls].setChecked(entry.get("visible", True))
+                    self._class_visible_checks[cls].blockSignals(False)
+                if cls in self._class_color_combos:
+                    self._class_color_combos[cls].blockSignals(True)
+                    self._class_color_combos[cls].setCurrentText(entry.get("colormap", "Jet"))
+                    self._class_color_combos[cls].blockSignals(False)
+        except Exception:
+            logger.warning("Error restoring display defaults", exc_info=True)
+        finally:
+            for w in widgets:
+                w.blockSignals(False)
+
+    def _on_save_defaults(self) -> None:
+        from elidar.gui.persistence import elidar_user_dir, save_json
+
+        defaults_path = elidar_user_dir() / "defaults.json"
+        if defaults_path.exists():
+            reply = QMessageBox.question(
+                self,
+                "Overwrite Defaults",
+                "A saved defaults file already exists.\n\n"
+                "Do you want to overwrite it with the current settings?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+        if save_json("defaults.json", self._collect_display_defaults()):
+            self._log("Display defaults saved.")
+        else:
+            QMessageBox.warning(
+                self,
+                "Save Failed",
+                "Could not save defaults. Check the log for details.",
+            )
+
+    def _on_reset_defaults(self) -> None:
+        self._apply_display_defaults(FACTORY_DEFAULTS)
+        if self.embedded_search.is_active:
+            self._sync_viewer_to_widgets()
+        self._log("Display settings reset to factory defaults.")
+
+    def _sync_viewer_to_widgets(self) -> None:
+        """Push all current widget values into the viewer and re-render."""
+        es = self.embedded_search
+        es.set_point_size(self.point_size_spin.value())
+        es.set_max_points(self.max_points_spin.value())
+        es.set_controls(self.controls_combo.currentData())
+        es.set_background(self.bg_combo.currentData())
+        es.pick_color = self.pick_color_combo.currentData()
+        es.marker_color = self.marker_color_combo.currentData()
+        es.peak_color = self.peak_color_combo.currentData()
+        es.path_color = self.path_color_combo.currentData()
+        es.dist_color = self.dist_color_combo.currentData()
+        es.set_markers_visible(self.markers_check.isChecked())
+        es.set_surface_visible(self.surface_check.isChecked())
+        es.set_z_exaggeration(self.exag_slider.value() / 10.0)
+        es.set_color_stretch(self.stretch_slider.value() / 10.0)
+        unit_label, unit_scale = self.display_unit_combo.currentData()
+        es.set_display_unit(unit_label, unit_scale)
+        for cls, check in self._class_visible_checks.items():
+            es.set_class_visible(cls, check.isChecked())
+        es.set_class_cmaps(self._get_class_cmaps())
+        es._preserve_camera = True
+        QTimer.singleShot(0, es._render)
 
     def _build_action_group(self) -> QWidget:
         widget = QWidget()
