@@ -54,3 +54,19 @@ Notes
 - If the binary crashes on launch, try editing build_exe.py to
   remove --onefile (produces a folder instead of a single file,
   avoids temp-extraction issues).
+
+
+macOS app bundle (.app)
+-----------------------
+On macOS, build_macos.sh builds a double-clickable ELiDAR.app with
+PyInstaller (a few minutes) and zips it for the release page. The
+"macOS release build" GitHub Actions workflow runs this automatically
+for every published release, so no Mac is needed to ship one.
+
+python3.12 -m venv env
+source env/bin/activate
+pip install -e ".[gui,build]"
+./build_macos.sh
+
+Output: dist/ELiDAR.app and dist/ELiDAR-macOS-<arch>.zip
+See "Building a macOS App" in FEATURES.md for details.

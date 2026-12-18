@@ -54,8 +54,10 @@ Configurable via **Controls** in the Basic tab:
 | Action | PyVista Terrain (default) | PyVista Standard | GIS |
 |--------|--------------------------|------------------|-----|
 | Orbit  | Left drag (Z-locked)     | Left drag (free) | Right drag (free) |
-| Pan    | Middle drag              | Middle drag      | Left drag  |
+| Pan    | Middle drag / Shift + left drag | Middle drag / Shift + left drag | Left drag  |
 | Zoom   | Right drag / wheel       | Right drag / wheel | Middle drag / wheel |
+
+On a Mac trackpad: right drag is a two-finger click-drag, wheel is two-finger scroll, and Shift + drag stands in for the middle button.
 - **[3D] button**: Reset to default isometric view
 - **[Top] button**: Switch to top-down map view
 - **[Clear] button**: Remove all markers, paths, and selections

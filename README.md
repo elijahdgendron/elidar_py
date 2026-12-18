@@ -20,6 +20,26 @@ source env/bin/activate       # Linux/Mac
 pip install -e ".[gui]"       # Full install with GUI
 ```
 
+### macOS
+
+ELiDAR runs natively on Apple Silicon and Intel Macs. Use Python 3.10-3.12
+(3.12 recommended): Open3D only publishes Intel Mac wheels up to 3.12.
+
+```bash
+brew install python@3.12      # or use the python.org installer
+cd elidar_py
+python3.12 -m venv env
+source env/bin/activate
+pip install -e ".[gui]"
+elidar
+```
+
+The first launch takes a minute while matplotlib builds its font cache.
+On a trackpad, **Shift + drag** pans the 3D view (the default controls use
+middle-drag, which trackpads don't have) and two-finger scroll zooms.
+
+To build a standalone `ELiDAR.app`, see [build_instructions.txt](build_instructions.txt).
+
 
 ## Data Sources
 
