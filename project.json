@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "files": [
+    "/home/egendron/projects/custom/elidar/laz/colfax1.laz"
+  ],
+  "settings": {
+    "version": 1,
+    "basic": {
+      "coarse_zoom": 2.0,
+      "fine_zoom": 1.3,
+      "display_unit": "Feet",
+      "point_size": 10,
+      "max_points": 50000,
+      "background": "Black",
+      "controls": "PyVista Terrain (default)",
+      "show_markers": true,
+      "show_surface": false
+    },
+    "markers": {
+      "pick_color": "Red",
+      "selection_color": "Magenta",
+      "peak_color": "Lime",
+      "path_color": "Cyan",
+      "measure_color": "Yellow"
+    },
+    "sliders": {
+      "z_exaggeration": 10,
+      "color_focus": 10
+    },
+    "classifications": {
+      "1": {
+        "visible": false,
+        "colormap": "Greyscale"
+      },
+      "2": {
+        "visible": true,
+        "colormap": "Turbo"
+      },
+      "21": {
+        "visible": true,
+        "colormap": "Ice"
+      }
+    }
+  },
+  "results": {
+    "rows": [
+      {
+        "elevation_m": 2658.6507493014988,
+        "lat": 48.77022299527817,
+        "lon": -121.83719442775741,
+        "classification": 2,
+        "type": "Manual",
+        "note": ""
+      }
+    ],
+    "peak_idx": null,
+    "saddle_idx": null,
+    "metadata": {
+      "peak_name": "",
+      "loj_id": "",
+      "source": "",
+      "notes": ""
+    }
+  },
+  "name": "",
+  "created": "2026-12-18T08:41:01+00:00",
+  "modified": "2026-12-18T08:41:01+00:00"
+}

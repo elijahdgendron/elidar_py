@@ -54,6 +54,7 @@ from elidar.core.types import (
     QueryType,
     SURFACE_CLASSES,
 )
+from elidar.gui.project_manager import ProjectManager
 from elidar.viz.scatter3d import EmbeddedSearch, PickResult
 
 logger = logging.getLogger(__name__)
@@ -208,8 +209,22 @@ class MainTab(QWidget):
         self._last_result_string: str = ""
         self._tools_tab = None
         self._done_allowed: bool = False
+        self._project_manager: ProjectManager | None = None
 
-        layout = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self._project_banner = QLabel("Current Project: None")
+        self._project_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._project_banner.setFixedHeight(18)
+        self._project_banner.setStyleSheet(
+            "background-color: #2a4a6b; color: #c0ddf0; font-weight: bold;"
+            "padding: 0px 4px; font-size: 11px;"
+        )
+        outer.addWidget(self._project_banner)
+
+        layout = QHBoxLayout()
 
         # Left panel: controls (narrow)
         left = QWidget()
@@ -581,6 +596,7 @@ class MainTab(QWidget):
         splitter.addWidget(right)
         splitter.setSizes([300, 600])
         layout.addWidget(splitter)
+        outer.addLayout(layout)
 
         # Keyboard shortcuts on the plotter widget
         self.plotter.add_key_event("z", self._on_zoom)
@@ -786,21 +802,28 @@ class MainTab(QWidget):
 
         self.color_combo = None
 
-        defaults_row = QHBoxLayout()
-        self.save_defaults_btn = QPushButton("Save current as default")
+        self.reset_defaults_btn = QPushButton("Reset to Defaults")
+        self.reset_defaults_btn.setToolTip("Reset all display settings to your saved defaults")
+        self.reset_defaults_btn.clicked.connect(self._on_reset_defaults)
+        outer.addWidget(self.reset_defaults_btn)
+
+        bottom_row = QHBoxLayout()
+        bottom_row.setContentsMargins(0, 4, 0, 0)
+
+        self.save_defaults_btn = QPushButton("Save Current as Default")
         self.save_defaults_btn.setToolTip(
             "Save the current display settings as defaults for future sessions\n"
             "(stored in ~/.elidar/defaults.json)"
         )
         self.save_defaults_btn.clicked.connect(self._on_save_defaults)
-        defaults_row.addWidget(self.save_defaults_btn)
+        bottom_row.addWidget(self.save_defaults_btn)
 
-        self.reset_defaults_btn = QPushButton("Reset to default")
-        self.reset_defaults_btn.setToolTip("Reset all display settings to factory defaults")
-        self.reset_defaults_btn.clicked.connect(self._on_reset_defaults)
-        defaults_row.addWidget(self.reset_defaults_btn)
+        self.factory_defaults_btn = QPushButton("Factory Defaults")
+        self.factory_defaults_btn.setToolTip("Reset all display settings to built-in factory defaults")
+        self.factory_defaults_btn.clicked.connect(self._on_factory_defaults)
+        bottom_row.addWidget(self.factory_defaults_btn)
 
-        outer.addLayout(defaults_row)
+        outer.addLayout(bottom_row)
 
         return group
 
@@ -869,11 +892,13 @@ class MainTab(QWidget):
 
     def _on_class_visibility_toggled(self, cls: int, visible: bool) -> None:
         self.embedded_search.set_class_visible(cls, visible)
+        self._mark_project_dirty()
 
     def _on_live_option_changed(self) -> None:
         """Re-render with updated colormaps when color combo changes."""
         if self.embedded_search.is_active:
             QTimer.singleShot(0, lambda: self.embedded_search.set_class_cmaps(self._get_class_cmaps()))
+        self._mark_project_dirty()
 
     def _on_display_unit_changed(self) -> None:
         unit_label, scale = self.display_unit_combo.currentData()
@@ -881,10 +906,12 @@ class MainTab(QWidget):
             self._tools_tab.set_display_unit(unit_label, scale)
         if self.embedded_search.is_active:
             QTimer.singleShot(0, lambda: self.embedded_search.set_display_unit(unit_label, scale))
+        self._mark_project_dirty()
 
     def _on_point_size_changed(self, value: int) -> None:
         if self.embedded_search.is_active:
             QTimer.singleShot(0, lambda: self.embedded_search.set_point_size(value))
+        self._mark_project_dirty()
 
     def _on_overlay_color_changed(self) -> None:
         self.embedded_search.pick_color = self.pick_color_combo.currentData()
@@ -895,6 +922,7 @@ class MainTab(QWidget):
         if self.embedded_search.is_active:
             self.embedded_search._preserve_camera = True
             QTimer.singleShot(0, self.embedded_search._render)
+        self._mark_project_dirty()
 
     def _on_clear_overlays(self) -> None:
         self.embedded_search.clear_overlays()
@@ -905,6 +933,7 @@ class MainTab(QWidget):
     def _on_max_points_changed(self, value: int) -> None:
         if self.embedded_search.is_active:
             QTimer.singleShot(0, lambda: self.embedded_search.set_max_points(value))
+        self._mark_project_dirty()
 
     def _set_camera_view(self, view: str) -> None:
         """Set camera to a preset view, keeping the current focal point."""
@@ -923,6 +952,7 @@ class MainTab(QWidget):
     def _on_markers_toggled(self, visible: bool) -> None:
         if self.embedded_search.is_active:
             QTimer.singleShot(0, lambda: self.embedded_search.set_markers_visible(visible))
+        self._mark_project_dirty()
 
     def _on_surface_toggled(self, visible: bool) -> None:
         if self.embedded_search.is_active:
@@ -938,10 +968,12 @@ class MainTab(QWidget):
             QTimer.singleShot(0, lambda: self.embedded_search.set_background(color))
         else:
             QTimer.singleShot(0, lambda: self.plotter.set_background(color))
+        self._mark_project_dirty()
 
     def _on_controls_changed(self) -> None:
         controls = self.controls_combo.currentData()
         self.embedded_search.set_controls(controls)
+        self._mark_project_dirty()
 
     # --- Default settings persistence ---
 
@@ -1081,10 +1113,22 @@ class MainTab(QWidget):
             )
 
     def _on_reset_defaults(self) -> None:
+        from elidar.gui.persistence import load_json
+
+        saved = load_json("defaults.json")
+        defaults = saved if saved is not None else FACTORY_DEFAULTS
+        self._apply_display_defaults(defaults)
+        if self.embedded_search.is_active:
+            self._sync_viewer_to_widgets()
+        self._log("Display settings reset to saved defaults.")
+        self._mark_project_dirty()
+
+    def _on_factory_defaults(self) -> None:
         self._apply_display_defaults(FACTORY_DEFAULTS)
         if self.embedded_search.is_active:
             self._sync_viewer_to_widgets()
         self._log("Display settings reset to factory defaults.")
+        self._mark_project_dirty()
 
     def _sync_viewer_to_widgets(self) -> None:
         """Push all current widget values into the viewer and re-render."""
@@ -1109,6 +1153,91 @@ class MainTab(QWidget):
         es.set_class_cmaps(self._get_class_cmaps())
         es._preserve_camera = True
         QTimer.singleShot(0, es._render)
+
+    # --- Project persistence ---
+
+    def set_project_manager(self, pm: ProjectManager) -> None:
+        """Store the shared project manager reference."""
+        self._project_manager = pm
+
+    def update_project_banner(self, saved: bool = True) -> None:
+        """Refresh the project banner from the current project manager state.
+
+        :param saved: If ``True`` the indicator is green (saved); orange (unsaved).
+        """
+        pm = self._project_manager
+        if pm is not None and pm.is_active:
+            dot = "#5a5" if saved else "#da3"
+            self._project_banner.setText(
+                f'<span style="color:{dot};">●</span> Current Project: {pm.name}'
+            )
+            self._project_banner.setStyleSheet(
+                "background-color: #2a4a6b; color: #c0ddf0; font-weight: bold;"
+                "padding: 0px 4px; font-size: 11px;"
+            )
+            if self._tools_tab is not None:
+                self._tools_tab.update_project_banner(pm.name, saved)
+        else:
+            self._project_banner.setText("Current Project: None")
+            self._project_banner.setStyleSheet(
+                "background-color: #2a4a6b; color: #7a9ab0; font-weight: bold;"
+                "padding: 0px 4px; font-size: 11px;"
+            )
+            if self._tools_tab is not None:
+                self._tools_tab.update_project_banner(None)
+
+    def _mark_project_dirty(self) -> None:
+        """Save the project state immediately."""
+        pm = self._project_manager
+        if pm is None or not pm.is_active:
+            return
+        data = self.collect_project_state()
+        if pm.save(data):
+            self.update_project_banner(saved=True)
+            logger.debug("Project saved to %s", pm.path)
+        else:
+            self.update_project_banner(saved=False)
+            self._log("WARNING: Project failed to save. Changes may be lost.\n")
+
+    def collect_project_state(self) -> dict:
+        """Snapshot the full project state (files + settings + results)."""
+        state: dict = {
+            "version": 1,
+            "files": self._get_las_paths(),
+            "settings": self._collect_display_defaults(),
+        }
+        if self._tools_tab is not None:
+            state["results"] = self._tools_tab.collect_results_state()
+        return state
+
+    def apply_project_state(self, data: dict) -> None:
+        """Restore project state from a loaded dict."""
+        # Always start from a clean slate
+        self.file_list.clear()
+        self._apply_display_defaults(FACTORY_DEFAULTS)
+        if self._tools_tab is not None:
+            self._tools_tab.clear_results()
+
+        # Restore file list
+        for path in data.get("files", []):
+            self._add_file_to_list(path)
+
+        # Restore settings (overrides factory defaults above)
+        settings = data.get("settings")
+        if settings:
+            self._apply_display_defaults(settings)
+
+        # Restore results
+        results = data.get("results")
+        if results and self._tools_tab is not None:
+            self._tools_tab.apply_results_state(results)
+
+        # Set file browser default to the first file's directory
+        files = data.get("files", [])
+        if files:
+            from pathlib import Path as _Path
+            parent = str(_Path(files[0]).parent)
+            self.settings.setValue("last_dir", parent)
 
     def _build_action_group(self) -> QWidget:
         widget = QWidget()
@@ -1139,10 +1268,10 @@ class MainTab(QWidget):
             "LiDAR Files (*.las *.laz);;All Files (*)",
         )
         for f in files:
-            if not self._file_in_list(f):
-                self.file_list.addItem(f)
+            self._add_file_to_list(f)
         if files:
             self.settings.setValue("last_dir", str(Path(files[0]).parent))
+            self._mark_project_dirty()
 
     def _on_add_folder(self) -> None:
         last_dir = self.settings.value("last_dir", os.path.expanduser("~"))
@@ -1150,20 +1279,31 @@ class MainTab(QWidget):
         if folder:
             self.settings.setValue("last_dir", folder)
             for f in Path(folder).glob("*.la[sz]"):
-                if not self._file_in_list(str(f)):
-                    self.file_list.addItem(str(f))
+                self._add_file_to_list(str(f))
+            self._mark_project_dirty()
+
+    def _add_file_to_list(self, path: str) -> None:
+        """Add a file to the list, displaying only the filename."""
+        if self._file_in_list(path):
+            return
+        from PyQt6.QtWidgets import QListWidgetItem
+        item = QListWidgetItem(Path(path).name)
+        item.setToolTip(path)
+        item.setData(256, path)
+        self.file_list.addItem(item)
 
     def _on_clear_files(self) -> None:
         self.file_list.clear()
+        self._mark_project_dirty()
 
     def _file_in_list(self, path: str) -> bool:
         for i in range(self.file_list.count()):
-            if self.file_list.item(i).text() == path:
+            if self.file_list.item(i).data(256) == path:
                 return True
         return False
 
     def _get_las_paths(self) -> list[str]:
-        return [self.file_list.item(i).text() for i in range(self.file_list.count())]
+        return [self.file_list.item(i).data(256) for i in range(self.file_list.count())]
 
     # --- Analyze ---
 
@@ -1420,18 +1560,8 @@ class MainTab(QWidget):
         self.slice_elev_edit.clear()
         self._log("Reset to original view.\n")
 
-    def _on_restart(self) -> None:
-        reply = QMessageBox.question(
-            self,
-            "Restart",
-            "Are you sure you want to restart? All loaded data, results, "
-            "and overlays will be cleared.",
-            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if reply != QMessageBox.StandardButton.Ok:
-            return
-
+    def reset_session(self) -> None:
+        """Unload data and return the viewer to the start screen."""
         self.embedded_search.cancel()
         self._set_search_controls(False)
         self.find_saddle_btn.setEnabled(False)
@@ -1441,7 +1571,6 @@ class MainTab(QWidget):
         self._clear_result_fields()
         self.file_list.clear()
 
-        # Re-randomize the background image
         bg_files = sorted(self._bg_dir.glob("background_*.png"))
         if bg_files:
             bg_path = random.choice(bg_files)
@@ -1453,6 +1582,19 @@ class MainTab(QWidget):
             )
 
         self.viewer_stack.setCurrentIndex(0)
+
+    def _on_restart(self) -> None:
+        reply = QMessageBox.question(
+            self,
+            "Restart",
+            "Are you sure you want to restart? All loaded data, results, "
+            "and overlays will be cleared.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if reply != QMessageBox.StandardButton.Ok:
+            return
+        self.reset_session()
         self._log("Session restarted.\n")
 
     def _on_exag_changed(self, value: int) -> None:
@@ -1549,6 +1691,7 @@ class MainTab(QWidget):
             classification=pick.classification,
         )
         self._display_result(result)
+        self._mark_project_dirty()
 
     # --- Results ---
 

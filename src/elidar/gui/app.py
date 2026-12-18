@@ -24,10 +24,12 @@ from PyQt6.QtWidgets import (
 )
 
 _step(2, "Loading 3D engine...")
-from elidar.gui.main_tab import MainTab
+from elidar.gui.main_tab import FACTORY_DEFAULTS, MainTab
 
 _step(3, "Loading tools...")
 from elidar.gui.tools_tab import ToolsTab
+from elidar.gui.project_manager import ProjectManager
+from elidar.gui.projects_tab import ProjectsTab
 
 logger = logging.getLogger(__name__)
 
@@ -219,12 +221,53 @@ class ELiDARApp(QMainWindow):
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
 
+        self.project_manager = ProjectManager()
+
         self.main_tab = MainTab(self.settings)
         self.tools_tab = ToolsTab()
+        self.projects_tab = ProjectsTab(self.project_manager)
+
         self.main_tab.set_tools_tab(self.tools_tab)
+        self.main_tab.set_project_manager(self.project_manager)
+        self.tools_tab.set_project_dirty_callback(self.main_tab._mark_project_dirty)
+
+        self.projects_tab.project_created.connect(self._on_project_created)
+        self.projects_tab.project_opened.connect(self._on_project_opened)
+        self.projects_tab.project_closed.connect(self._on_project_closed)
 
         self.tabs.addTab(self.main_tab, "Analysis")
         self.tabs.addTab(self.tools_tab, "Results")
+        self.tabs.addTab(self.projects_tab, "Projects")
+
+    def _on_project_created(self, name: str) -> None:
+        """Collect current state and finalize project creation."""
+        data = self.main_tab.collect_project_state()
+        self.projects_tab.finish_create(data)
+        self._update_title()
+        self.main_tab.update_project_banner()
+        self.tabs.setCurrentWidget(self.main_tab)
+
+    def _on_project_opened(self, data: dict) -> None:
+        """Apply loaded project state to both tabs."""
+        self.main_tab.apply_project_state(data)
+        self._update_title()
+        self.main_tab.update_project_banner()
+        self.tabs.setCurrentWidget(self.main_tab)
+
+    def _on_project_closed(self) -> None:
+        """Fully reset the GUI back to initial state."""
+        self.main_tab.reset_session()
+        self.main_tab._apply_display_defaults(FACTORY_DEFAULTS)
+        self.tools_tab.clear_results()
+        self._update_title()
+        self.main_tab.update_project_banner()
+
+    def _update_title(self) -> None:
+        base = "ELiDAR - Point Cloud Peak/Saddle Analysis and Visualization for Peakbaggers"
+        if self.project_manager.is_active:
+            self.setWindowTitle(f"{base}  —  {self.project_manager.name}")
+        else:
+            self.setWindowTitle(base)
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         self.settings.setValue("geometry", self.saveGeometry())

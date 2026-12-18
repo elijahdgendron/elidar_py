@@ -63,8 +63,23 @@ class ToolsTab(QWidget):
         self._peak_idx: int | None = None
         self._saddle_idx: int | None = None
         self._designation_widgets: list[_DesignationWidget] = []
+        self._project_dirty_cb: callable | None = None
 
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self._project_banner = QLabel("Current Project: None")
+        self._project_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._project_banner.setFixedHeight(18)
+        self._project_banner.setStyleSheet(
+            "background-color: #2a4a6b; color: #7a9ab0; font-weight: bold;"
+            "padding: 0px 4px; font-size: 11px;"
+        )
+        outer.addWidget(self._project_banner)
+
+        layout = QVBoxLayout()
+        outer.addLayout(layout)
 
         # --- Metadata fields ---
         meta_group = QGroupBox("Peak Metadata")
@@ -212,16 +227,6 @@ class ToolsTab(QWidget):
         self.notes_edit.textChanged.connect(self._on_meta_changed)
         notes_layout.addWidget(self.notes_edit)
 
-        btn_row = QHBoxLayout()
-        save_btn = QPushButton("Save Notes...")
-        save_btn.clicked.connect(self._on_save_notes)
-        btn_row.addWidget(save_btn)
-
-        clear_btn = QPushButton("Clear")
-        clear_btn.clicked.connect(self.notes_edit.clear)
-        btn_row.addWidget(clear_btn)
-        notes_layout.addLayout(btn_row)
-
         layout.addWidget(notes_group)
 
     # --- Public API ---
@@ -314,6 +319,8 @@ class ToolsTab(QWidget):
         elif select_type == "Saddle" and self._saddle_idx is None:
             dw.saddle_rb.setChecked(True)
 
+        self._notify_dirty()
+
     def set_display_unit(self, unit_label: str, unit_scale: float) -> None:
         """Update display units and refresh elevation column.
 
@@ -332,9 +339,6 @@ class ToolsTab(QWidget):
         self._update_prominence()
         self._update_export_string()
 
-    def has_unsaved_notes(self) -> bool:
-        """Check if there are unsaved notes."""
-        return bool(self.notes_edit.toPlainText().strip())
 
     def _on_add_custom(self) -> None:
         """Add a manually entered custom result row."""
@@ -389,6 +393,7 @@ class ToolsTab(QWidget):
             item = self.results_table.item(row, 6)
             if item:
                 item.setText(text)
+            self._notify_dirty()
 
     def _on_delete_row(self) -> None:
         row = self.results_table.currentRow()
@@ -420,6 +425,7 @@ class ToolsTab(QWidget):
 
         self._update_prominence()
         self._update_export_string()
+        self._notify_dirty()
 
     def _on_clear_results(self) -> None:
         if not self._results:
@@ -467,6 +473,7 @@ class ToolsTab(QWidget):
                 self._peak_idx = None
         self._update_prominence()
         self._update_export_string()
+        self._notify_dirty()
 
     def _on_saddle_toggled(self, row: int, checked: bool) -> None:
         if checked:
@@ -481,6 +488,7 @@ class ToolsTab(QWidget):
                 self._saddle_idx = None
         self._update_prominence()
         self._update_export_string()
+        self._notify_dirty()
 
     def _on_type_changed(self, row: int, new_type: str) -> None:
         if row < len(self._results):
@@ -518,6 +526,7 @@ class ToolsTab(QWidget):
 
     def _on_meta_changed(self) -> None:
         self._update_export_string()
+        self._notify_dirty()
 
     def _update_export_string(self) -> None:
         if self._peak_idx is None or self._saddle_idx is None:
@@ -553,20 +562,97 @@ class ToolsTab(QWidget):
         if text:
             QApplication.clipboard().setText(text)
 
-    # --- Notes ---
+    # --- Project persistence ---
 
-    def _on_save_notes(self) -> None:
-        text = self.notes_edit.toPlainText().strip()
-        if not text:
-            QMessageBox.information(self, "Empty", "No notes to save.")
-            return
+    def set_project_dirty_callback(self, callback: callable | None) -> None:
+        """Set a callback that is invoked whenever results state changes."""
+        self._project_dirty_cb = callback
 
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save Notes",
-            str(Path(self._default_save_dir) / "elidar_notes.txt"),
-            "Text Files (*.txt);;All Files (*)",
-        )
-        if path:
-            Path(path).write_text(text, encoding="utf-8")
-            logger.info("Notes saved to %s", path)
+    def _notify_dirty(self) -> None:
+        if self._project_dirty_cb is not None:
+            self._project_dirty_cb()
+
+    def update_project_banner(self, name: str | None, saved: bool = True) -> None:
+        """Refresh the project banner to match the main tab's state."""
+        if name is not None:
+            dot = "#5a5" if saved else "#da3"
+            self._project_banner.setText(
+                f'<span style="color:{dot};">●</span> Current Project: {name}'
+            )
+            self._project_banner.setStyleSheet(
+                "background-color: #2a4a6b; color: #c0ddf0; font-weight: bold;"
+                "padding: 0px 4px; font-size: 11px;"
+            )
+        else:
+            self._project_banner.setText("Current Project: None")
+            self._project_banner.setStyleSheet(
+                "background-color: #2a4a6b; color: #7a9ab0; font-weight: bold;"
+                "padding: 0px 4px; font-size: 11px;"
+            )
+
+    def collect_results_state(self) -> dict:
+        """Snapshot the full results state for project persistence."""
+        rows = []
+        for i, r in enumerate(self._results):
+            note = self._row_notes[i] if i < len(self._row_notes) else ""
+            rows.append({
+                "elevation_m": r["elevation_m"],
+                "lat": r["lat"],
+                "lon": r["lon"],
+                "classification": r.get("classification"),
+                "type": r["type"],
+                "note": note,
+            })
+        return {
+            "rows": rows,
+            "peak_idx": self._peak_idx,
+            "saddle_idx": self._saddle_idx,
+            "metadata": {
+                "peak_name": self.peak_name_edit.text(),
+                "loj_id": self.loj_id_edit.text(),
+                "source": self.source_edit.text(),
+                "notes": self.notes_edit.toPlainText(),
+            },
+        }
+
+    def apply_results_state(self, data: dict) -> None:
+        """Restore results state from a project dict."""
+        self.clear_results()
+
+        metadata = data.get("metadata", {})
+        self.peak_name_edit.blockSignals(True)
+        self.peak_name_edit.setText(metadata.get("peak_name", ""))
+        self.peak_name_edit.blockSignals(False)
+        self.loj_id_edit.blockSignals(True)
+        self.loj_id_edit.setText(metadata.get("loj_id", ""))
+        self.loj_id_edit.blockSignals(False)
+        self.source_edit.blockSignals(True)
+        self.source_edit.setText(metadata.get("source", ""))
+        self.source_edit.blockSignals(False)
+        self.notes_edit.blockSignals(True)
+        self.notes_edit.setPlainText(metadata.get("notes", ""))
+        self.notes_edit.blockSignals(False)
+
+        for row_data in data.get("rows", []):
+            self.add_result(
+                elevation_m=row_data["elevation_m"],
+                lat=row_data["lat"],
+                lon=row_data["lon"],
+                classification=row_data.get("classification"),
+                select_type=row_data.get("type", "Manual"),
+                unit_label=self._unit_label,
+                unit_scale=self._unit_scale,
+            )
+            if row_data.get("note"):
+                idx = len(self._row_notes) - 1
+                self._row_notes[idx] = row_data["note"]
+                note_item = self.results_table.item(idx, 6)
+                if note_item:
+                    note_item.setText(row_data["note"])
+
+        peak_idx = data.get("peak_idx")
+        saddle_idx = data.get("saddle_idx")
+        if peak_idx is not None and peak_idx < len(self._designation_widgets):
+            self._designation_widgets[peak_idx].peak_rb.setChecked(True)
+        if saddle_idx is not None and saddle_idx < len(self._designation_widgets):
+            self._designation_widgets[saddle_idx].saddle_rb.setChecked(True)
