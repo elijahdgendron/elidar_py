@@ -707,7 +707,7 @@ class MainTab(QWidget):
         form.addRow("Fine Zoom:", self.fine_zoom_spin)
 
         self.display_unit_combo = QComboBox()
-        self.display_unit_combo.addItem("Feet", ("ft (international)", M2FT))
+        self.display_unit_combo.addItem("Feet", ("ft", M2FT))
         self.display_unit_combo.addItem("Feet (US Survey)", ("ft (US survey)", M2FT_SURVEY))
         self.display_unit_combo.addItem("Meters", ("m", 1.0))
         self.display_unit_combo.currentIndexChanged.connect(self._on_display_unit_changed)
@@ -1783,6 +1783,15 @@ class MainTab(QWidget):
         )
         self._display_result(result)
         self._mark_project_dirty()
+
+    def _on_show_results_on_plot(self, results: list[dict]) -> None:
+        """Show or clear result markers on the 3D plot."""
+        if not self.embedded_search.is_active:
+            return
+        if results:
+            self.embedded_search.show_result_markers(results)
+        else:
+            self.embedded_search.clear_result_markers()
 
     # --- Results ---
 

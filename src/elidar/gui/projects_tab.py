@@ -78,6 +78,7 @@ class ProjectsTab(QWidget):
 
         self.project_list = QListWidget()
         self.project_list.setMaximumHeight(300)
+        self.project_list.setSpacing(2)
         self.project_list.itemDoubleClicked.connect(self._on_list_double_click)
         projects_layout.addWidget(self.project_list)
 

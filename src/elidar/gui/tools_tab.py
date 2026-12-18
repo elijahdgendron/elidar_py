@@ -6,7 +6,8 @@ import logging
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtGui import QColor, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -32,6 +33,17 @@ from elidar.core.types import ASPRS_CLASSIFICATION_NAMES
 
 logger = logging.getLogger(__name__)
 
+RESULT_COLORS = [
+    "red", "lime", "cyan", "magenta", "yellow", "orange", "white", "pink",
+]
+
+
+def _color_icon(color_name: str, size: int = 12) -> QIcon:
+    """Create a small square icon filled with the given color."""
+    pm = QPixmap(size, size)
+    pm.fill(QColor(color_name))
+    return QIcon(pm)
+
 
 class _DesignationWidget(QWidget):
     """Compact widget with ▲ Peak and ▼ Saddle radio buttons for one row."""
@@ -56,14 +68,18 @@ class ToolsTab(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self._unit_label: str = "ft (international)"
+        self._unit_label: str = "ft"
         self._unit_scale: float = 1.0
         self._default_save_dir: str = os.path.expanduser("~")
         self._results: list[dict] = []
         self._peak_idx: int | None = None
         self._saddle_idx: int | None = None
         self._designation_widgets: list[_DesignationWidget] = []
+        self._color_combos: list[QComboBox] = []
         self._project_dirty_cb: callable | None = None
+        self._show_on_plot_cb: callable | None = None
+        self._result_markers_shown: bool = False
+        self._shown_rows: list[int] = []
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -105,9 +121,9 @@ class ToolsTab(QWidget):
         layout.addWidget(meta_group)
 
         # --- Results table ---
-        self.results_table = QTableWidget(0, 7)
+        self.results_table = QTableWidget(0, 8)
         self.results_table.setHorizontalHeaderLabels(
-            ["★", "Type", "Elevation", "Lat", "Lon", "Class", "Note"]
+            ["★", "Type", "Elevation", "Lat", "Lon", "Class", "Color", "Note"]
         )
         header = self.results_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -116,7 +132,8 @@ class ToolsTab(QWidget):
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(7, QHeaderView.ResizeMode.Stretch)
         header.resizeSection(1, 65)
         header.resizeSection(2, 95)
         header.resizeSection(3, 85)
@@ -125,6 +142,8 @@ class ToolsTab(QWidget):
         self.results_table.verticalHeader().setDefaultSectionSize(28)
         self.results_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.results_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.results_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.results_table.viewport().installEventFilter(self)
         self.results_table.currentCellChanged.connect(self._on_row_changed)
         layout.addWidget(self.results_table, stretch=1)
 
@@ -229,6 +248,27 @@ class ToolsTab(QWidget):
 
         layout.addWidget(notes_group)
 
+        # --- Show on plot ---
+        plot_row = QHBoxLayout()
+        self.show_on_plot_btn = QPushButton("Show On Plot")
+        self.show_on_plot_btn.setStyleSheet("background-color: #2a5a2a; color: white;")
+        self.show_on_plot_btn.clicked.connect(self._on_show_on_plot)
+        plot_row.addWidget(self.show_on_plot_btn)
+
+        self.clear_from_plot_btn = QPushButton("Clear From Plot")
+        self.clear_from_plot_btn.clicked.connect(self._on_clear_from_plot)
+        plot_row.addWidget(self.clear_from_plot_btn)
+
+        layout.addLayout(plot_row)
+
+    def eventFilter(self, obj: object, event: QEvent) -> bool:
+        if obj is self.results_table.viewport() and event.type() == QEvent.Type.MouseButtonPress:
+            index = self.results_table.indexAt(event.pos())
+            if not index.isValid():
+                self.results_table.clearSelection()
+                self.results_table.setCurrentCell(-1, -1)
+        return super().eventFilter(obj, event)
+
     # --- Public API ---
 
     def add_result(
@@ -306,10 +346,23 @@ class ToolsTab(QWidget):
         cls_item.setFlags(cls_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
         self.results_table.setItem(row, 5, cls_item)
 
+        # Color selector
+        default_color = RESULT_COLORS[row % len(RESULT_COLORS)]
+        result["marker_color"] = default_color
+        color_combo = QComboBox()
+        for c in RESULT_COLORS:
+            color_combo.addItem(_color_icon(c), "", c)
+        color_combo.setCurrentIndex(RESULT_COLORS.index(default_color))
+        color_combo.currentIndexChanged.connect(
+            lambda _, r=row: self._on_result_color_changed(r)
+        )
+        self._color_combos.append(color_combo)
+        self.results_table.setCellWidget(row, 6, color_combo)
+
         # Note (read-only display, edited via field below table)
         note_item = QTableWidgetItem("")
         note_item.setFlags(note_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-        self.results_table.setItem(row, 6, note_item)
+        self.results_table.setItem(row, 7, note_item)
 
         self._row_notes.append("")
 
@@ -390,7 +443,7 @@ class ToolsTab(QWidget):
         row = self.results_table.currentRow()
         if 0 <= row < len(self._row_notes):
             self._row_notes[row] = text
-            item = self.results_table.item(row, 6)
+            item = self.results_table.item(row, 7)
             if item:
                 item.setText(text)
             self._notify_dirty()
@@ -401,6 +454,7 @@ class ToolsTab(QWidget):
             return
         self._results.pop(row)
         self._designation_widgets.pop(row)
+        self._color_combos.pop(row)
         self._row_notes.pop(row)
         self.results_table.removeRow(row)
 
@@ -444,6 +498,7 @@ class ToolsTab(QWidget):
         """Remove all results from the table."""
         self._results.clear()
         self._designation_widgets.clear()
+        self._color_combos.clear()
         self._row_notes.clear()
         self._peak_idx = None
         self._saddle_idx = None
@@ -562,6 +617,68 @@ class ToolsTab(QWidget):
         if text:
             QApplication.clipboard().setText(text)
 
+    # --- Show on plot ---
+
+    def set_show_on_plot_callback(self, callback: callable | None) -> None:
+        """Set the callback invoked with a list of result dicts to show on the plot."""
+        self._show_on_plot_cb = callback
+
+    def _on_result_color_changed(self, row: int) -> None:
+        if row < len(self._results) and row < len(self._color_combos):
+            self._results[row]["marker_color"] = self._color_combos[row].currentData()
+            self._notify_dirty()
+            if self._show_on_plot_cb is not None and self._result_markers_shown:
+                self._refresh_plot_markers()
+
+    def _build_markers(self, rows: list[int]) -> list[dict]:
+        markers = []
+        for i in rows:
+            if i >= len(self._results):
+                continue
+            r = self._results[i]
+            markers.append({
+                "lat": r["lat"],
+                "lon": r["lon"],
+                "elevation_m": r["elevation_m"],
+                "type": r["type"],
+                "marker_color": r.get("marker_color", "white"),
+                "row": i,
+            })
+        return markers
+
+    def _refresh_plot_markers(self) -> None:
+        if self._show_on_plot_cb is not None and self._shown_rows:
+            self._show_on_plot_cb(self._build_markers(self._shown_rows))
+
+    def _on_show_on_plot(self) -> None:
+        if self._show_on_plot_cb is None or not self._results:
+            return
+        selected = self.results_table.currentRow()
+        if 0 <= selected < len(self._results):
+            rows = [selected]
+        else:
+            rows = list(range(len(self._results)))
+        self._shown_rows = rows
+        self._show_on_plot_cb(self._build_markers(rows))
+        self._result_markers_shown = True
+        self._flash_button(self.show_on_plot_btn, "Shown!")
+
+    def _on_clear_from_plot(self) -> None:
+        if self._show_on_plot_cb is not None:
+            self._show_on_plot_cb([])
+        self._result_markers_shown = False
+        self._shown_rows = []
+        self._flash_button(self.clear_from_plot_btn, "Cleared!")
+
+    @staticmethod
+    def _flash_button(btn: QPushButton, text: str) -> None:
+        """Briefly change button text as click feedback."""
+        from PyQt6.QtCore import QTimer
+        original = btn.text()
+        btn.setText(text)
+        btn.setEnabled(False)
+        QTimer.singleShot(600, lambda: (btn.setText(original), btn.setEnabled(True)))
+
     # --- Project persistence ---
 
     def set_project_dirty_callback(self, callback: callable | None) -> None:
@@ -602,6 +719,7 @@ class ToolsTab(QWidget):
                 "classification": r.get("classification"),
                 "type": r["type"],
                 "note": note,
+                "marker_color": r.get("marker_color", RESULT_COLORS[i % len(RESULT_COLORS)]),
             })
         return {
             "rows": rows,
@@ -643,12 +761,18 @@ class ToolsTab(QWidget):
                 unit_label=self._unit_label,
                 unit_scale=self._unit_scale,
             )
+            idx = len(self._row_notes) - 1
             if row_data.get("note"):
-                idx = len(self._row_notes) - 1
                 self._row_notes[idx] = row_data["note"]
-                note_item = self.results_table.item(idx, 6)
+                note_item = self.results_table.item(idx, 7)
                 if note_item:
                     note_item.setText(row_data["note"])
+            saved_color = row_data.get("marker_color")
+            if saved_color and idx < len(self._color_combos):
+                ci = self._color_combos[idx].findData(saved_color)
+                if ci >= 0:
+                    self._color_combos[idx].setCurrentIndex(ci)
+                self._results[idx]["marker_color"] = saved_color
 
         peak_idx = data.get("peak_idx")
         saddle_idx = data.get("saddle_idx")

@@ -230,6 +230,7 @@ class ELiDARApp(QMainWindow):
         self.main_tab.set_tools_tab(self.tools_tab)
         self.main_tab.set_project_manager(self.project_manager)
         self.tools_tab.set_project_dirty_callback(self.main_tab._mark_project_dirty)
+        self.tools_tab.set_show_on_plot_callback(self.main_tab._on_show_results_on_plot)
 
         self.projects_tab.project_created.connect(self._on_project_created)
         self.projects_tab.project_opened.connect(self._on_project_opened)
@@ -249,6 +250,7 @@ class ELiDARApp(QMainWindow):
 
     def _on_project_opened(self, data: dict) -> None:
         """Apply loaded project state to both tabs."""
+        self.main_tab.reset_session()
         self.main_tab.apply_project_state(data)
         self._update_title()
         self.main_tab.update_project_banner()

@@ -387,6 +387,7 @@ class EmbeddedSearch:
         self._accepted_results = []
         self._undo_stack = []
         self._redo_stack = []
+        self.clear_result_markers()
         self.plotter.render()
 
     def _snapshot(self) -> dict:
@@ -1087,6 +1088,75 @@ class EmbeddedSearch:
             )
         self.plotter.render()
 
+    _RESULT_MARKER_MAX = 100
+
+    def show_result_markers(self, results: list[dict]) -> None:
+        """Place colored cone markers with labels for saved results.
+
+        :param results: List of dicts with keys ``lat``, ``lon``,
+            ``elevation_m``, ``type``, ``marker_color``, ``row``.
+        """
+        self.clear_result_markers()
+        if not results or self._display_cloud is None:
+            return
+
+        s = self._unit_scale
+        bump = _z_bump(self._base_plot_z)
+        arrow_h = bump * 5
+
+        for i, r in enumerate(results[:self._RESULT_MARKER_MAX]):
+            mx = (r["lon"] - self._center_lon) * self._m_per_deg_lon * s
+            my = (r["lat"] - self._center_lat) * _M_PER_DEG_LAT * s
+            mz = r["elevation_m"] * s * self._z_exaggeration + bump
+
+            color = r.get("marker_color", "white")
+
+            # Small sphere at the actual point
+            pt = pv.PolyData(np.array([[mx, my, mz]]))
+            a_pt = self.plotter.add_points(
+                pt, color=color, point_size=12,
+                render_points_as_spheres=True,
+                name=f"result_marker_{i}",
+            )
+            _always_on_top(a_pt)
+
+            # Arrow line from label down to the point
+            label_z = mz + arrow_h
+            line = pv.Line((mx, my, label_z), (mx, my, mz))
+            a_line = self.plotter.add_mesh(
+                line, color=color, line_width=4,
+                name=f"result_arrow_{i}",
+            )
+            _always_on_top(a_line)
+
+            if self._display_unit != "m":
+                elev_str = f"{r['elevation_m'] * s:.1f} {self._display_unit}"
+            else:
+                elev_str = f"{r['elevation_m']:.1f} m"
+            label = f" #{r['row'] + 1} {r['type']}  {elev_str}"
+            label_pt = pv.PolyData(np.array([[mx, my, label_z]]))
+            label_pt["labels"] = [label]
+            a_label = self.plotter.add_point_labels(
+                label_pt, "labels", font_size=14,
+                text_color=color, bold=True, shadow=True,
+                shape=None, show_points=False,
+                name=f"result_label_{i}",
+                always_visible=True,
+            )
+
+        self._result_marker_count = len(results[:self._RESULT_MARKER_MAX])
+        self.plotter.render()
+
+    def clear_result_markers(self) -> None:
+        """Remove all result markers placed by :meth:`show_result_markers`."""
+        for i in range(getattr(self, "_result_marker_count", 0)):
+            for prefix in ("result_marker_", "result_label_", "result_arrow_"):
+                name = f"{prefix}{i}"
+                if name in self.plotter.actors:
+                    self.plotter.remove_actor(name)
+        self._result_marker_count = 0
+        self.plotter.render()
+
     def set_max_points(self, max_points: int) -> None:
         """Update the max points per class and re-render.
 
@@ -1344,6 +1414,11 @@ class EmbeddedSearch:
                     self.plotter.actors[key].SetVisibility(visible)
         for i in range(len(self._accepted_results)):
             for prefix in ("accepted_marker_", "accepted_label_"):
+                key = f"{prefix}{i}"
+                if key in self.plotter.actors:
+                    self.plotter.actors[key].SetVisibility(visible)
+        for i in range(getattr(self, "_result_marker_count", 0)):
+            for prefix in ("result_marker_", "result_label_", "result_arrow_"):
                 key = f"{prefix}{i}"
                 if key in self.plotter.actors:
                     self.plotter.actors[key].SetVisibility(visible)
