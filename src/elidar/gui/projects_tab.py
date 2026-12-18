@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
@@ -22,6 +23,10 @@ from PyQt6.QtWidgets import (
 from elidar.gui.project_manager import ProjectManager
 
 logger = logging.getLogger(__name__)
+
+_SORT_ALPHA = "alpha"
+_SORT_MODIFIED = "modified"
+_SORT_CREATED = "created"
 
 
 class ProjectsTab(QWidget):
@@ -38,6 +43,9 @@ class ProjectsTab(QWidget):
         super().__init__()
         self._pm = project_manager
         self._pending_name: str = ""
+        self._all_projects: list[dict] = []
+        self._sort_key: str = _SORT_MODIFIED
+        self._sort_ascending: bool = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
@@ -65,7 +73,7 @@ class ProjectsTab(QWidget):
         self.new_btn.clicked.connect(self._on_new)
         btn_row.addWidget(self.new_btn)
 
-        self.close_btn = QPushButton("Close Project")
+        self.close_btn = QPushButton("Close Current Project")
         self.close_btn.clicked.connect(self._on_close)
         self.close_btn.setEnabled(False)
         btn_row.addWidget(self.close_btn)
@@ -76,6 +84,59 @@ class ProjectsTab(QWidget):
         projects_layout = QVBoxLayout(projects_group)
         projects_layout.setContentsMargins(4, 4, 4, 4)
 
+        # --- Search + Sort row ---
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(4)
+
+        self._search_edit = QLineEdit()
+        self._search_edit.setPlaceholderText("Search projects...")
+        self._search_edit.setClearButtonEnabled(True)
+        self._search_edit.textChanged.connect(self._apply_filter)
+        filter_row.addWidget(self._search_edit, stretch=1)
+
+        pressed = (
+            "QPushButton { border: 1px solid #888; background-color: #444;"
+            " padding: 2px 6px; font-weight: bold; }"
+        )
+        normal = (
+            "QPushButton { border: 1px solid #555; background-color: #2b2b2b;"
+            " padding: 2px 6px; }"
+        )
+
+        self._sort_alpha_btn = QPushButton("A ↓")
+        self._sort_alpha_btn.setToolTip("Sort alphabetically by name\nClick again to reverse")
+        self._sort_alpha_btn.setFixedWidth(36)
+        self._sort_alpha_btn.clicked.connect(lambda: self._on_sort(_SORT_ALPHA))
+        filter_row.addWidget(self._sort_alpha_btn)
+
+        self._sort_modified_btn = QPushButton("✎ ↓")
+        self._sort_modified_btn.setToolTip("Sort by date last edited\nClick again to reverse")
+        self._sort_modified_btn.setFixedWidth(36)
+        self._sort_modified_btn.clicked.connect(lambda: self._on_sort(_SORT_MODIFIED))
+        filter_row.addWidget(self._sort_modified_btn)
+
+        self._sort_created_btn = QPushButton("+ ↓")
+        self._sort_created_btn.setToolTip("Sort by date created\nClick again to reverse")
+        self._sort_created_btn.setFixedWidth(36)
+        self._sort_created_btn.clicked.connect(lambda: self._on_sort(_SORT_CREATED))
+        filter_row.addWidget(self._sort_created_btn)
+
+        self._sort_buttons = {
+            _SORT_ALPHA: self._sort_alpha_btn,
+            _SORT_MODIFIED: self._sort_modified_btn,
+            _SORT_CREATED: self._sort_created_btn,
+        }
+        self._sort_labels = {
+            _SORT_ALPHA: "A",
+            _SORT_MODIFIED: "✎",
+            _SORT_CREATED: "+",
+        }
+        self._pressed_style = pressed
+        self._normal_style = normal
+
+        projects_layout.addLayout(filter_row)
+
+        # --- Project list ---
         self.project_list = QListWidget()
         self.project_list.setMaximumHeight(300)
         self.project_list.setSpacing(2)
@@ -83,11 +144,11 @@ class ProjectsTab(QWidget):
         projects_layout.addWidget(self.project_list)
 
         btn_row2 = QHBoxLayout()
-        open_btn = QPushButton("Open Selected")
+        open_btn = QPushButton("Open Selected Project")
         open_btn.clicked.connect(self._on_open_selected)
         btn_row2.addWidget(open_btn)
 
-        delete_btn = QPushButton("Delete Selected")
+        delete_btn = QPushButton("Delete Selected Project")
         delete_btn.setStyleSheet("color: #e06060;")
         delete_btn.clicked.connect(self._on_delete_selected)
         btn_row2.addWidget(delete_btn)
@@ -99,16 +160,77 @@ class ProjectsTab(QWidget):
 
         self._refresh_list()
 
+    # --- Sort ---
+
+    def _on_sort(self, key: str) -> None:
+        if self._sort_key == key:
+            self._sort_ascending = not self._sort_ascending
+        else:
+            self._sort_key = key
+            self._sort_ascending = key == _SORT_ALPHA
+        self._apply_filter()
+
+    def _update_sort_buttons(self) -> None:
+        arrow = "↑" if self._sort_ascending else "↓"
+        for key, btn in self._sort_buttons.items():
+            label = self._sort_labels[key]
+            if key == self._sort_key:
+                btn.setText(f"{label} {arrow}")
+                btn.setStyleSheet(self._pressed_style)
+            else:
+                btn.setText(label)
+                btn.setStyleSheet(self._normal_style)
+
+    # --- List ---
+
     def _refresh_list(self) -> None:
-        """Reload the projects list from disk."""
+        """Reload the projects list from disk and apply current filter/sort."""
+        self._all_projects = self._pm.list_projects()
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        """Filter and sort the project list based on current search and sort state."""
+        self._update_sort_buttons()
+        query = self._search_edit.text().strip().lower()
+
+        filtered = self._all_projects
+        if query:
+            filtered = [p for p in filtered if query in p.get("name", "").lower()]
+
+        if self._sort_key == _SORT_ALPHA:
+            filtered.sort(key=lambda p: p.get("name", "").lower(), reverse=not self._sort_ascending)
+        else:
+            filtered.sort(key=lambda p: p.get(self._sort_key, ""), reverse=not self._sort_ascending)
+
         self.project_list.clear()
-        for entry in self._pm.list_projects():
+        for entry in filtered:
             name = entry.get("name", "Unnamed")
-            modified = entry.get("modified", "")[:10]
-            item = QListWidgetItem(f"{name}  ({modified})")
-            item.setToolTip(entry.get("path", ""))
+            modified = entry.get("modified", "")[:10] or "unknown"
+            created = entry.get("created", "")[:10] or "unknown"
+
+            row_widget = QWidget()
+            row_widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            row_layout = QHBoxLayout(row_widget)
+            row_layout.setContentsMargins(4, 2, 4, 2)
+            row_layout.setSpacing(0)
+
+            name_label = QLabel(name)
+            name_label.setStyleSheet("font-weight: bold; background: transparent;")
+            row_layout.addWidget(name_label)
+
+            row_layout.addStretch()
+
+            dates_label = QLabel(f"Edited: {modified}  |  Created: {created}")
+            dates_label.setStyleSheet("color: #888; font-size: 10px; background: transparent;")
+            row_layout.addWidget(dates_label)
+
+            item = QListWidgetItem()
             item.setData(256, entry.get("path", ""))
+            item.setSizeHint(row_widget.sizeHint())
             self.project_list.addItem(item)
+            self.project_list.setItemWidget(item, row_widget)
+
+    # --- Status ---
 
     def _update_status(self) -> None:
         if self._pm.is_active:
@@ -120,6 +242,8 @@ class ProjectsTab(QWidget):
             self._status_label.setStyleSheet("font-style: italic; color: #888;")
             self.close_btn.setEnabled(False)
 
+    # --- Actions ---
+
     def _on_new(self) -> None:
         name, ok = QInputDialog.getText(
             self, "New Project", "Enter a name for the project:",
@@ -127,7 +251,7 @@ class ProjectsTab(QWidget):
         if not ok or not name.strip():
             return
         name = name.strip()
-        existing = {p["name"] for p in self._pm.list_projects()}
+        existing = {p["name"] for p in self._all_projects}
         if name in existing:
             QMessageBox.warning(
                 self, "Name Taken",

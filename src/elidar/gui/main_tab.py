@@ -1472,6 +1472,8 @@ class MainTab(QWidget):
 
         self._set_search_controls(True)
         self._update_mode_label()
+        if self._tools_tab is not None:
+            self._tools_tab.set_plot_active(True)
         self._log(f"Loaded {cloud.n_points:,} points. Click to select.")
 
         # Point save dialogs at the LAZ file directory
@@ -1652,7 +1654,8 @@ class MainTab(QWidget):
 
     def reset_session(self) -> None:
         """Unload data and return the viewer to the start screen."""
-        self.embedded_search.cancel()
+        if self.embedded_search.is_active:
+            self.embedded_search.cancel()
         self._set_search_controls(False)
         self.find_saddle_btn.setEnabled(False)
 
@@ -1660,6 +1663,8 @@ class MainTab(QWidget):
         self._update_mode_label()
         self._clear_result_fields()
         self.file_list.clear()
+        if self._tools_tab is not None:
+            self._tools_tab.set_plot_active(False)
         self._loaded_file_indices = {}
 
         bg_files = sorted(self._bg_dir.glob("background_*.png"))

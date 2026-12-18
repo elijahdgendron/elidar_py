@@ -181,11 +181,14 @@ class ToolsTab(QWidget):
         custom_lay = QHBoxLayout(custom_group)
         custom_lay.setContentsMargins(4, 2, 4, 2)
 
+        no_buttons = QDoubleSpinBox.ButtonSymbols.NoButtons
+
         custom_lay.addWidget(QLabel("Lat:"))
         self._custom_lat = QDoubleSpinBox()
         self._custom_lat.setRange(-90.0, 90.0)
         self._custom_lat.setDecimals(6)
         self._custom_lat.setValue(0.0)
+        self._custom_lat.setButtonSymbols(no_buttons)
         custom_lay.addWidget(self._custom_lat)
 
         custom_lay.addWidget(QLabel("Lon:"))
@@ -193,6 +196,7 @@ class ToolsTab(QWidget):
         self._custom_lon.setRange(-180.0, 180.0)
         self._custom_lon.setDecimals(6)
         self._custom_lon.setValue(0.0)
+        self._custom_lon.setButtonSymbols(no_buttons)
         custom_lay.addWidget(self._custom_lon)
 
         custom_lay.addWidget(QLabel("Elev:"))
@@ -200,6 +204,7 @@ class ToolsTab(QWidget):
         self._custom_elev.setRange(-2000.0, 50000.0)
         self._custom_elev.setDecimals(2)
         self._custom_elev.setValue(0.0)
+        self._custom_elev.setButtonSymbols(no_buttons)
         custom_lay.addWidget(self._custom_elev)
 
         custom_add_btn = QPushButton("Add")
@@ -253,10 +258,12 @@ class ToolsTab(QWidget):
         self.show_on_plot_btn = QPushButton("Show On Plot")
         self.show_on_plot_btn.setStyleSheet("background-color: #2a5a2a; color: white;")
         self.show_on_plot_btn.clicked.connect(self._on_show_on_plot)
+        self.show_on_plot_btn.setEnabled(False)
         plot_row.addWidget(self.show_on_plot_btn)
 
         self.clear_from_plot_btn = QPushButton("Clear From Plot")
         self.clear_from_plot_btn.clicked.connect(self._on_clear_from_plot)
+        self.clear_from_plot_btn.setEnabled(False)
         plot_row.addWidget(self.clear_from_plot_btn)
 
         layout.addLayout(plot_row)
@@ -268,6 +275,11 @@ class ToolsTab(QWidget):
                 self.results_table.clearSelection()
                 self.results_table.setCurrentCell(-1, -1)
         return super().eventFilter(obj, event)
+
+    def set_plot_active(self, active: bool) -> None:
+        """Enable or disable plot-dependent buttons."""
+        self.show_on_plot_btn.setEnabled(active)
+        self.clear_from_plot_btn.setEnabled(active)
 
     # --- Public API ---
 

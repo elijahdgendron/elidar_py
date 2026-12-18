@@ -116,9 +116,9 @@ class ProjectManager:
         self._name = None
 
     def list_projects(self) -> list[dict]:
-        """Return all projects sorted by most recently modified.
+        """Return all projects.
 
-        Each entry has ``name``, ``path``, and ``modified`` keys.
+        Each entry has ``name``, ``path``, ``modified``, and ``created`` keys.
         """
         projects = []
         for f in _projects_dir().glob("*.json"):
@@ -128,11 +128,11 @@ class ProjectManager:
                     "name": data.get("name", f.stem),
                     "path": str(f),
                     "modified": data.get("modified", ""),
+                    "created": data.get("created", ""),
                 })
             except (json.JSONDecodeError, OSError):
                 continue
-        projects.sort(key=lambda p: p["modified"], reverse=True)
-        return projects[:MAX_RECENT]
+        return projects
 
     @staticmethod
     def _write(path: Path, data: dict) -> bool:
