@@ -147,6 +147,25 @@ class ToolsTab(QWidget):
         self.results_table.currentCellChanged.connect(self._on_row_changed)
         layout.addWidget(self.results_table, stretch=1)
 
+        action_row = QHBoxLayout()
+        self.show_on_plot_btn = QPushButton("Show On Plot")
+        self.show_on_plot_btn.setStyleSheet("background-color: #2a5a2a; color: white;")
+        self.show_on_plot_btn.clicked.connect(self._on_show_on_plot)
+        self.show_on_plot_btn.setEnabled(False)
+        action_row.addWidget(self.show_on_plot_btn, stretch=1)
+
+        self.clear_from_plot_btn = QPushButton("Clear From Plot")
+        self.clear_from_plot_btn.setStyleSheet("color: #e06060;")
+        self.clear_from_plot_btn.clicked.connect(self._on_clear_from_plot)
+        self.clear_from_plot_btn.setEnabled(False)
+        action_row.addWidget(self.clear_from_plot_btn, stretch=1)
+
+        self.export_csv_btn = QPushButton("Export All CSV")
+        self.export_csv_btn.clicked.connect(self._on_export_csv)
+        action_row.addWidget(self.export_csv_btn, stretch=1)
+
+        layout.addLayout(action_row)
+
         self._row_edit_group = QGroupBox("Row Edit")
         self._row_edit_group.setEnabled(False)
         row_edit_lay = QHBoxLayout(self._row_edit_group)
@@ -213,6 +232,18 @@ class ToolsTab(QWidget):
 
         layout.addWidget(custom_group)
 
+        # --- Notes ---
+        notes_group = QGroupBox("Notes")
+        notes_layout = QVBoxLayout(notes_group)
+
+        self.notes_edit = QTextEdit()
+        self.notes_edit.setMaximumHeight(55)
+        self.notes_edit.setPlaceholderText("Free-form notes (included in export)")
+        self.notes_edit.textChanged.connect(self._on_meta_changed)
+        notes_layout.addWidget(self.notes_edit)
+
+        layout.addWidget(notes_group)
+
         # --- Prominence ---
         prom_row = QHBoxLayout()
         prom_label = QLabel("Prominence:")
@@ -239,34 +270,8 @@ class ToolsTab(QWidget):
         self.copy_export_btn.setEnabled(False)
         self.copy_export_btn.clicked.connect(self._on_copy_export)
         export_row.addWidget(self.copy_export_btn)
+
         layout.addLayout(export_row)
-
-        # --- Notes ---
-        notes_group = QGroupBox("Notes")
-        notes_layout = QVBoxLayout(notes_group)
-
-        self.notes_edit = QTextEdit()
-        self.notes_edit.setMaximumHeight(80)
-        self.notes_edit.setPlaceholderText("Free-form notes (included in export)")
-        self.notes_edit.textChanged.connect(self._on_meta_changed)
-        notes_layout.addWidget(self.notes_edit)
-
-        layout.addWidget(notes_group)
-
-        # --- Show on plot ---
-        plot_row = QHBoxLayout()
-        self.show_on_plot_btn = QPushButton("Show On Plot")
-        self.show_on_plot_btn.setStyleSheet("background-color: #2a5a2a; color: white;")
-        self.show_on_plot_btn.clicked.connect(self._on_show_on_plot)
-        self.show_on_plot_btn.setEnabled(False)
-        plot_row.addWidget(self.show_on_plot_btn)
-
-        self.clear_from_plot_btn = QPushButton("Clear From Plot")
-        self.clear_from_plot_btn.clicked.connect(self._on_clear_from_plot)
-        self.clear_from_plot_btn.setEnabled(False)
-        plot_row.addWidget(self.clear_from_plot_btn)
-
-        layout.addLayout(plot_row)
 
     def eventFilter(self, obj: object, event: QEvent) -> bool:
         if obj is self.results_table.viewport() and event.type() == QEvent.Type.MouseButtonPress:
@@ -628,6 +633,28 @@ class ToolsTab(QWidget):
         text = self.export_preview.text()
         if text:
             QApplication.clipboard().setText(text)
+
+    def _on_export_csv(self) -> None:
+        if not self._results:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Results CSV",
+            str(Path(self._default_save_dir) / "elidar_results.csv"),
+            "CSV Files (*.csv);;All Files (*)",
+        )
+        if not path:
+            return
+        header = "Type,Elevation_m,Elevation_display,Lat,Lon,Classification,Note"
+        lines = [header]
+        for i, r in enumerate(self._results):
+            note = self._row_notes[i] if i < len(self._row_notes) else ""
+            note = note.replace(",", ";")
+            lines.append(
+                f"{r['type']},{r['elevation_m']:.6f},{r['elevation_display']:.2f},"
+                f"{r['lat']:.6f},{r['lon']:.6f},{r.get('cls_name', '')},{note}"
+            )
+        Path(path).write_text("\n".join(lines), encoding="utf-8")
+        self._flash_button(self.export_csv_btn, "Saved!")
 
     # --- Show on plot ---
 

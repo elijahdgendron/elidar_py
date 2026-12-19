@@ -148,6 +148,10 @@ class ProjectsTab(QWidget):
         open_btn.clicked.connect(self._on_open_selected)
         btn_row2.addWidget(open_btn)
 
+        rename_btn = QPushButton("Rename")
+        rename_btn.clicked.connect(self._on_rename_selected)
+        btn_row2.addWidget(rename_btn)
+
         delete_btn = QPushButton("Delete Selected Project")
         delete_btn.setStyleSheet("color: #e06060;")
         delete_btn.clicked.connect(self._on_delete_selected)
@@ -241,6 +245,35 @@ class ProjectsTab(QWidget):
             self._status_label.setText("No project active")
             self._status_label.setStyleSheet("font-style: italic; color: #888;")
             self.close_btn.setEnabled(False)
+
+    def _on_rename_selected(self) -> None:
+        item = self.project_list.currentItem()
+        if item is None:
+            return
+        path = item.data(256)
+        old_name = ""
+        for p in self._all_projects:
+            if p.get("path") == path:
+                old_name = p.get("name", "")
+                break
+        new_name, ok = QInputDialog.getText(
+            self, "Rename Project", "Enter a new name:", text=old_name,
+        )
+        if not ok or not new_name.strip() or new_name.strip() == old_name:
+            return
+        new_name = new_name.strip()
+        existing = {p["name"] for p in self._all_projects}
+        if new_name in existing:
+            QMessageBox.warning(
+                self, "Name Taken",
+                f'A project named "{new_name}" already exists.',
+            )
+            return
+        if self._pm.rename(path, new_name):
+            self._update_status()
+            self._refresh_list()
+        else:
+            QMessageBox.warning(self, "Error", "Could not rename project.")
 
     # --- Actions ---
 

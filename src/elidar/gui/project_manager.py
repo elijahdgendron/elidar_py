@@ -110,6 +110,37 @@ class ProjectManager:
         data["name"] = self._name
         return self._write(self._path, data)
 
+    def rename(self, old_path: str | Path, new_name: str) -> bool:
+        """Rename a project: update the JSON name and rename the file.
+
+        :param old_path: Current path to the project JSON file.
+        :param new_name: New human-readable name.
+        :return: ``True`` on success.
+        """
+        old = Path(old_path)
+        if not old.is_file():
+            return False
+        try:
+            data = json.loads(old.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return False
+        new_path = _project_path(new_name)
+        if new_path.exists() and new_path != old:
+            return False
+        data["name"] = new_name
+        if not self._write(old, data):
+            return False
+        if new_path != old:
+            try:
+                old.rename(new_path)
+            except OSError:
+                logger.warning("Could not rename file %s -> %s", old, new_path, exc_info=True)
+                return False
+        if self._path is not None and Path(self._path) == old:
+            self._path = new_path
+            self._name = new_name
+        return True
+
     def close(self) -> None:
         """Deactivate the current project (does not delete anything)."""
         self._path = None

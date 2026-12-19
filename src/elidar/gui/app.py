@@ -18,6 +18,7 @@ from PyQt6.QtCore import Qt, QSettings
 from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
+    QMessageBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -142,6 +143,8 @@ QHeaderView::section {
 QCheckBox, QRadioButton {
     color: #e0e0e0;
 }
+
+
 QRadioButton::indicator:checked {
     background-color: #5a9fd4;
     border: 2px solid #7fbfee;
@@ -240,6 +243,29 @@ class ELiDARApp(QMainWindow):
         self.tabs.addTab(self.tools_tab, "Results")
         self.tabs.addTab(self.projects_tab, "Projects")
 
+    def _has_unsaved_work(self) -> bool:
+        """Check if there is work that would be lost by switching projects."""
+        if self.project_manager.is_active:
+            return False
+        has_data = self.main_tab.embedded_search.is_active
+        has_results = bool(self.tools_tab._results)
+        has_files = self.main_tab.file_list.topLevelItemCount() > 0
+        return has_data or has_results or has_files
+
+    def _confirm_discard(self) -> bool:
+        """Show a warning if unsaved work exists. Returns True if safe to proceed."""
+        if not self._has_unsaved_work():
+            return True
+        reply = QMessageBox.question(
+            self,
+            "Unsaved Work",
+            "You have unsaved work that is not in a project.\n\n"
+            "Opening a project will discard it. Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        return reply == QMessageBox.StandardButton.Yes
+
     def _on_project_created(self, name: str) -> None:
         """Collect current state and finalize project creation."""
         data = self.main_tab.collect_project_state()
@@ -250,6 +276,8 @@ class ELiDARApp(QMainWindow):
 
     def _on_project_opened(self, data: dict) -> None:
         """Apply loaded project state to both tabs."""
+        if not self._confirm_discard():
+            return
         self.main_tab.reset_session()
         self.main_tab.apply_project_state(data)
         self._update_title()
@@ -295,6 +323,7 @@ def run_gui() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("ELiDAR")
     app.setOrganizationName("ELiDAR")
+
     app.setStyleSheet(_DARK_STYLESHEET)
 
     _step(5, "Opening window...")

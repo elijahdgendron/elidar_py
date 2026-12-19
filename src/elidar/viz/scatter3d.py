@@ -212,6 +212,7 @@ class EmbeddedSearch:
         self.dist_color: str = "yellow"
         self._controls: str = CONTROLS_PYVISTA_TERRAIN
         self._pick_tolerance: float = 0.015
+        self._last_result_markers: list[dict] = []
         self._polydata: pv.PolyData | None = None
 
     @property
@@ -366,7 +367,7 @@ class EmbeddedSearch:
         self._peak_a_latlon = None
         self._peak_b_latlon = None
         # Remove named actors
-        for name in ("saddle_path",):
+        for name in ("saddle_path", "peak_marker_0", "peak_marker_1"):
             try:
                 self.plotter.remove_actor(name)
             except (KeyError, ValueError):
@@ -1096,7 +1097,8 @@ class EmbeddedSearch:
         :param results: List of dicts with keys ``lat``, ``lon``,
             ``elevation_m``, ``type``, ``marker_color``, ``row``.
         """
-        self.clear_result_markers()
+        self.clear_result_markers(forget=False)
+        self._last_result_markers = list(results)
         if not results or self._display_cloud is None:
             return
 
@@ -1147,14 +1149,21 @@ class EmbeddedSearch:
         self._result_marker_count = len(results[:self._RESULT_MARKER_MAX])
         self.plotter.render()
 
-    def clear_result_markers(self) -> None:
-        """Remove all result markers placed by :meth:`show_result_markers`."""
+    def clear_result_markers(self, forget: bool = True) -> None:
+        """Remove all result markers placed by :meth:`show_result_markers`.
+
+        :param forget: If ``True``, also clear the stored markers so they
+            are not redrawn after the next render.
+        """
         for i in range(getattr(self, "_result_marker_count", 0)):
             for prefix in ("result_marker_", "result_label_", "result_arrow_"):
-                name = f"{prefix}{i}"
-                if name in self.plotter.actors:
-                    self.plotter.remove_actor(name)
+                for suffix in ("", "-labels", "-points"):
+                    name = f"{prefix}{i}{suffix}"
+                    if name in self.plotter.actors:
+                        self.plotter.remove_actor(name)
         self._result_marker_count = 0
+        if forget:
+            self._last_result_markers = []
         self.plotter.render()
 
     def set_max_points(self, max_points: int) -> None:
@@ -1417,11 +1426,10 @@ class EmbeddedSearch:
                 key = f"{prefix}{i}"
                 if key in self.plotter.actors:
                     self.plotter.actors[key].SetVisibility(visible)
-        for i in range(getattr(self, "_result_marker_count", 0)):
-            for prefix in ("result_marker_", "result_label_", "result_arrow_"):
-                key = f"{prefix}{i}"
-                if key in self.plotter.actors:
-                    self.plotter.actors[key].SetVisibility(visible)
+        if not visible:
+            self.clear_result_markers(forget=False)
+        elif self._last_result_markers:
+            self.show_result_markers(self._last_result_markers)
         self.plotter.render()
 
     def set_surface_visible(self, visible: bool) -> None:
@@ -1876,6 +1884,8 @@ class EmbeddedSearch:
         if self.on_render:
             self.on_render()
         self._restore_selection()
+        if self._last_result_markers:
+            self.show_result_markers(self._last_result_markers)
         self.plotter.render()
 
     def _on_pick(self, point: np.ndarray) -> None:

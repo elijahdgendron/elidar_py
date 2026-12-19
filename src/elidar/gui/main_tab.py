@@ -213,6 +213,10 @@ class MainTab(QWidget):
         self._tools_tab = None
         self._done_allowed: bool = False
         self._project_manager: ProjectManager | None = None
+        self._slider_save_timer = QTimer(self)
+        self._slider_save_timer.setSingleShot(True)
+        self._slider_save_timer.setInterval(500)
+        self._slider_save_timer.timeout.connect(self._mark_project_dirty)
         self._loaded_file_indices: dict[int, int] = {}
 
         outer = QVBoxLayout(self)
@@ -905,6 +909,11 @@ class MainTab(QWidget):
 
         # Dynamic classes (not already permanent) — not visible by default
         dynamic = sorted(c for c in classifications if c not in PERMANENT_CLASSES)
+        if dynamic:
+            divider = QLabel("— Loaded from data —")
+            divider.setStyleSheet("color: #666; font-size: 9px;")
+            divider.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.class_color_layout.addRow(divider)
         for cls in dynamic:
             cmap = DEFAULT_CLASS_CMAPS.get(cls, DEFAULT_CMAP)
             self._add_class_row(cls, False, cmap)
@@ -1152,7 +1161,7 @@ class MainTab(QWidget):
         self._apply_display_defaults(defaults)
         if self.embedded_search.is_active:
             self._sync_viewer_to_widgets()
-        self._log("Display settings reset to saved defaults.")
+        self._log("Display settings reset to defaults.")
         self._mark_project_dirty()
 
     def _on_factory_defaults(self) -> None:
@@ -1462,13 +1471,20 @@ class MainTab(QWidget):
 
         self.embedded_search.set_point_size(self.point_size_spin.value())
 
-        # Apply initial file visibility from Visible checkboxes
-        for row, file_idx in self._loaded_file_indices.items():
+        # Bold loaded files, apply initial file visibility
+        for row in range(self.file_list.topLevelItemCount()):
             item = self.file_list.topLevelItem(row)
-            if item is not None:
+            if item is None:
+                continue
+            font = item.font(0)
+            font.setBold(row in self._loaded_file_indices)
+            item.setFont(0, font)
+            if row in self._loaded_file_indices:
                 visible = item.checkState(2) == Qt.CheckState.Checked
                 if not visible:
-                    self.embedded_search.set_file_visible(file_idx, False)
+                    self.embedded_search.set_file_visible(
+                        self._loaded_file_indices[row], False,
+                    )
 
         self._set_search_controls(True)
         self._update_mode_label()
@@ -1697,6 +1713,7 @@ class MainTab(QWidget):
         factor = value / 10.0
         self.exag_value_label.setText(f"{factor:.1f}x")
         self.embedded_search.set_z_exaggeration(factor)
+        self._slider_save_timer.start()
 
     def _on_slice_toggled(self, checked: bool) -> None:
         if not self.embedded_search.is_active:
@@ -1745,6 +1762,7 @@ class MainTab(QWidget):
         stretch = self.stretch_slider.value() / 10.0
         if self.embedded_search.is_active:
             self.embedded_search.set_color_stretch(stretch)
+        self._slider_save_timer.start()
 
     # --- Search callbacks ---
 
