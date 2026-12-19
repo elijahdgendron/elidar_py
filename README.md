@@ -23,10 +23,10 @@ pip install -e ".[gui]"       # Full install with GUI
 ### macOS app
 
 If the [latest release](https://github.com/elijahdgendron/elidar_py/releases)
-includes `ELiDAR-macOS-arm64.zip`, Apple Silicon Macs can run ELiDAR without
-installing Python:
+includes a macOS build, you can run ELiDAR without installing Python:
 
-1. Download `ELiDAR-macOS-arm64.zip` and double-click it to unzip.
+1. Download `ELiDAR-macOS-arm64.zip` for an Apple Silicon Mac (M1 or later)
+   or `ELiDAR-macOS-x86_64.zip` for an Intel Mac, and double-click it to unzip.
 2. Drag `ELiDAR.app` into your Applications folder.
 3. Open it. The first time, macOS says Apple could not verify the app, because
    it isn't notarized. Click **Done**, open **System Settings > Privacy &
@@ -35,8 +35,8 @@ installing Python:
    `xattr -dr com.apple.quarantine /Applications/ELiDAR.app`)
 4. The first launch takes a minute or two while libraries initialize.
 
-The release app is built for Apple Silicon. On an Intel Mac, install from
-source as below.
+Not sure which Mac you have? Apple menu > About This Mac: "Chip: Apple M..."
+means Apple Silicon, "Processor: ... Intel" means Intel.
 
 ### macOS (from source)
 

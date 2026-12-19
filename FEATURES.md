@@ -429,6 +429,8 @@ The build takes 10-30 minutes on the first run (Nuitka compiles Python to C, the
 
 ELiDAR can be packaged as a standalone `ELiDAR.app` using [PyInstaller](https://pyinstaller.org/). The app runs on Macs of the same architecture as the build machine with no Python installation required.
 
+Releases get macOS builds automatically: the **macOS release build** GitHub Actions workflow (`.github/workflows/macos-release.yml`) runs when a release is published, builds the app on GitHub-hosted Apple Silicon and Intel runners (free for public repositories), launches it as a smoke test, and attaches `ELiDAR-macOS-arm64.zip` and `ELiDAR-macOS-x86_64.zip` to the release. To add the builds to an existing release, run the workflow from the Actions tab with the release's tag (the tag must include `build_macos.sh`). You only need the steps below to build on your own Mac.
+
 ### Prerequisites
 
 - **macOS** -- the build must run on a Mac (no cross-compilation). Build on Apple Silicon for an arm64 app, on an Intel Mac for an x86_64 app.
