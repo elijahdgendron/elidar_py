@@ -56,6 +56,7 @@ from elidar.core.types import (
     QueryType,
     SURFACE_CLASSES,
 )
+from elidar.gui.fonts import monospace_font
 from elidar.gui.project_manager import ProjectManager
 from elidar.viz.scatter3d import EmbeddedSearch, PickResult
 
@@ -401,7 +402,7 @@ class MainTab(QWidget):
         self.results_text = QTextEdit()
         self.results_text.setReadOnly(True)
         self.results_text.setMaximumHeight(120)
-        self.results_text.setStyleSheet("font-family: monospace; font-size: 11px;")
+        self.results_text.setFont(monospace_font(11))
 
         # Route elidar.* log messages to the GUI log widget
         gui_handler = _LogHandler(self.results_text)
@@ -504,7 +505,14 @@ class MainTab(QWidget):
 
         self.slice_dir_btn = QPushButton("⬆ Above")
         self.slice_dir_btn.setToolTip("Toggle slicing above or below the cutoff")
-        self.slice_dir_btn.setFixedWidth(70)
+        # Fixed width so the button doesn't jump when toggled, sized to the
+        # wider label so it isn't clipped by larger platform fonts (macOS).
+        self.slice_dir_btn.ensurePolished()
+        dir_widths = []
+        for label in ("⬇ Below", "⬆ Above"):
+            self.slice_dir_btn.setText(label)
+            dir_widths.append(self.slice_dir_btn.sizeHint().width())
+        self.slice_dir_btn.setFixedWidth(max(70, *dir_widths))
         self.slice_dir_btn.setEnabled(False)
         self.slice_dir_btn.clicked.connect(self._on_slice_direction_clicked)
         view_row2.addWidget(self.slice_dir_btn)
@@ -1333,7 +1341,13 @@ class MainTab(QWidget):
         folder = QFileDialog.getExistingDirectory(self, "Select Folder", str(last_dir))
         if folder:
             self.settings.setValue("last_dir", folder)
-            for f in Path(folder).glob("*.la[sz]"):
+            # Match extensions case-insensitively: glob is case-sensitive on
+            # macOS/Linux, so "*.la[sz]" would skip files named *.LAZ there.
+            las_files = sorted(
+                f for f in Path(folder).iterdir()
+                if f.is_file() and f.suffix.lower() in (".las", ".laz")
+            )
+            for f in las_files:
                 self._add_file_to_list(str(f))
             self._mark_project_dirty()
 

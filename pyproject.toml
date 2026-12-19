@@ -37,6 +37,7 @@ dev = [
 build = [
     "nuitka>=2.1",
     "ordered-set",
+    "pyinstaller>=6",
 ]
 
 [project.scripts]

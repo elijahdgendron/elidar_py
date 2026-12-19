@@ -14,7 +14,7 @@ def _step(n: int, label: str) -> None:
     print(f"  [{elapsed:.0f}s] ({n}/{_TOTAL_STEPS}) {label}")
 
 _step(1, "Loading UI framework...")
-from PyQt6.QtCore import Qt, QSettings
+from PyQt6.QtCore import QSettings, QSize, Qt
 from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -211,10 +211,8 @@ class ELiDARApp(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("ELiDAR - Point Cloud Peak/Saddle Analysis and Visualization for Peakbaggers")
-        self.setMinimumSize(950, 750)
 
         self.settings = QSettings("ELiDAR", "ELiDAR")
-        self.resize(950, 750)
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -242,6 +240,14 @@ class ELiDARApp(QMainWindow):
         self.tabs.addTab(self.main_tab, "Analysis")
         self.tabs.addTab(self.tools_tab, "Results")
         self.tabs.addTab(self.projects_tab, "Projects")
+
+        # The 950x750 floor fits the layout with Windows' default font, but
+        # larger platform fonts (e.g. macOS's 13pt system font) need more room.
+        # An explicit minimum stops Qt from enforcing the layout's own minimum,
+        # so take the larger of the two or buttons get clipped.
+        min_size = central.minimumSizeHint().expandedTo(QSize(950, 750))
+        self.setMinimumSize(min_size)
+        self.resize(min_size)
 
     def _has_unsaved_work(self) -> bool:
         """Check if there is work that would be lost by switching projects."""
